@@ -221,36 +221,125 @@ function formatGeminiErrorMessage(err: unknown, status: number): string {
 let inFlightFeedPromise: Promise<CachedOrbitalFeed> | null = null;
 
 async function fetchCelesTrakGroup(group: string): Promise<CelesTrakGpRecord[]> {
-  let lastError: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 14000);
-    try {
-      const url = `https://celestrak.org/NORAD/elements/gp.php?GROUP=${encodeURIComponent(group)}&FORMAT=json`;
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent': 'OrbitalSentinel3D/1.0',
-          Accept: 'application/json',
-        },
-      });
-      if (!res.ok) {
-        throw new Error(`CelesTrak group ${group} returned HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as unknown;
-      return Array.isArray(data) ? (data as CelesTrakGpRecord[]) : [];
-    } catch (err) {
-      lastError = err;
-      if (attempt === 0) {
-        await sleep(350);
-      }
-    } finally {
-      clearTimeout(timeout);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = `https://celestrak.org/NORAD/elements/gp.php?GROUP=${encodeURIComponent(group)}&FORMAT=json`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'AegisSovereign/1.0',
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`CelesTrak group ${group} returned HTTP ${res.status}`);
     }
+    const data = (await res.json()) as unknown;
+    return Array.isArray(data) ? (data as CelesTrakGpRecord[]) : [];
+  } finally {
+    clearTimeout(timeout);
   }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error(`Failed to fetch CelesTrak group ${group}`);
+}
+
+interface TleApiMember {
+  satelliteId: number;
+  name: string;
+  date: string;
+  line1: string;
+  line2: string;
+}
+
+function parseTleToGpRecord(member: TleApiMember): CelesTrakGpRecord | null {
+  try {
+    const l1 = member.line1;
+    const l2 = member.line2;
+    if (!l1 || !l2 || l1.length < 68 || l2.length < 68) return null;
+
+    const intlDes = l1.slice(9, 17).trim();
+    const yrPrefix = intlDes.length >= 2 ? Number(intlDes.slice(0, 2)) : NaN;
+    const fullYr = !Number.isNaN(yrPrefix)
+      ? yrPrefix >= 57
+        ? 1900 + yrPrefix
+        : 2000 + yrPrefix
+      : new Date().getUTCFullYear();
+    const objectId =
+      intlDes.length >= 5
+        ? `${fullYr}-${intlDes.slice(2)}`
+        : `NORAD-${member.satelliteId}`;
+
+    const epochStr = member.date
+      ? new Date(member.date).toISOString().replace('Z', '')
+      : new Date().toISOString().replace('Z', '');
+
+    const inclination = Number.parseFloat(l2.slice(8, 16));
+    const raan = Number.parseFloat(l2.slice(17, 25));
+    const eccRaw = l2.slice(26, 33).trim();
+    const eccentricity = Number.parseFloat(`0.${eccRaw}`);
+    const argPerigee = Number.parseFloat(l2.slice(34, 42));
+    const meanAnomaly = Number.parseFloat(l2.slice(43, 51));
+    const meanMotion = Number.parseFloat(l2.slice(52, 63));
+    const revAtEpoch = Number.parseInt(l2.slice(63, 68).trim(), 10);
+    const meanMotionDot = Number.parseFloat(l1.slice(33, 43));
+
+    if (
+      !Number.isFinite(inclination) ||
+      !Number.isFinite(raan) ||
+      !Number.isFinite(eccentricity) ||
+      !Number.isFinite(meanMotion) ||
+      meanMotion <= 0
+    ) {
+      return null;
+    }
+
+    return {
+      OBJECT_NAME: member.name.trim(),
+      OBJECT_ID: objectId,
+      EPOCH: epochStr,
+      MEAN_MOTION: meanMotion,
+      ECCENTRICITY: eccentricity,
+      INCLINATION: inclination,
+      RA_OF_ASC_NODE: raan,
+      ARG_OF_PERICENTER: Number.isFinite(argPerigee) ? argPerigee : 0,
+      MEAN_ANOMALY: Number.isFinite(meanAnomaly) ? meanAnomaly : 0,
+      NORAD_CAT_ID: member.satelliteId,
+      MEAN_MOTION_DOT: Number.isFinite(meanMotionDot) ? meanMotionDot : 0,
+      REV_AT_EPOCH: Number.isFinite(revAtEpoch) ? revAtEpoch : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTleMirrorSearch(
+  search: string,
+  pageSize: number
+): Promise<CelesTrakGpRecord[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 9000);
+  try {
+    const url = `https://tle.ivanstanojevic.me/api/tle/?search=${encodeURIComponent(search)}&page-size=${pageSize}&sort=popularity&sort-dir=desc`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'AegisSovereign/1.0',
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`TLE mirror query "${search}" returned HTTP ${res.status}`);
+    }
+    const json = (await res.json()) as { member?: TleApiMember[] };
+    const members = Array.isArray(json.member) ? json.member : [];
+    const records: CelesTrakGpRecord[] = [];
+    for (const m of members) {
+      const rec = parseTleToGpRecord(m);
+      if (rec) records.push(rec);
+    }
+    return records;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function inferOperator(name: string): string {
@@ -993,12 +1082,64 @@ async function getLiveOrbitalCatalog(forceRefresh = false): Promise<CachedOrbita
       }
     });
 
+    let catalogProviderLabel = 'CelesTrak / NORAD CCSDS OMM Catalog';
+    let catalogEndpoint = 'celestrak.org/NORAD/elements/gp.php?FORMAT=json';
+    let catalogShortName = 'NORAD CelesTrak OMM';
+
     if (successfulGroups === 0 || objectMap.size < 8) {
+      // Automatic fallback to live NORAD TLE mirror (tle.ivanstanojevic.me) when CelesTrak is unreachable
+      const mirrorDefs: Array<{
+        search: string;
+        group: string;
+        limit: number;
+        pageSize: number;
+        excludePattern?: RegExp;
+      }> = [
+        { search: 'ISS', group: 'stations', limit: 2, pageSize: 6, excludePattern: /PROGRESS|SOYUZ|DRAGON|CYGNUS|SEGMENT/i },
+        { search: 'CSS', group: 'stations', limit: 2, pageSize: 6 },
+        { search: 'SENTINEL', group: 'science', limit: 4, pageSize: 10 },
+        { search: 'LANDSAT', group: 'science', limit: 3, pageSize: 8 },
+        { search: 'NOAA', group: 'science', limit: 4, pageSize: 12 },
+        { search: 'COSMOS 2251 DEB', group: 'cosmos-2251-debris', limit: 7, pageSize: 14 },
+        { search: 'FENGYUN 1C DEB', group: 'fengyun-1c-debris', limit: 6, pageSize: 12 },
+        { search: 'IRIDIUM 33 DEB', group: 'iridium-33-debris', limit: 5, pageSize: 10 },
+        { search: 'GPS BIIR', group: 'gps-ops', limit: 4, pageSize: 10 },
+        { search: 'TDRS', group: 'geo', limit: 4, pageSize: 10 },
+      ];
+
+      const mirrorSettled = await Promise.allSettled(
+        mirrorDefs.map((m) => fetchTleMirrorSearch(m.search, m.pageSize))
+      );
+
+      mirrorSettled.forEach((result, i) => {
+        if (result.status !== 'fulfilled') return;
+        const def = mirrorDefs[i];
+        const recs = def.excludePattern
+          ? result.value.filter((r) => !def.excludePattern!.test(r.OBJECT_NAME))
+          : result.value;
+        let added = 0;
+        for (const rec of recs) {
+          if (added >= def.limit) break;
+          const obj = gpRecordToObject(rec, def.group);
+          if (!obj || objectMap.has(obj.id)) continue;
+          objectMap.set(obj.id, obj);
+          added++;
+        }
+      });
+
+      if (objectMap.size >= 8) {
+        catalogProviderLabel = 'NORAD TLE API (Live Mirror)';
+        catalogEndpoint = 'tle.ivanstanojevic.me/api/tle/';
+        catalogShortName = 'NORAD Live TLE';
+      }
+    }
+
+    if (objectMap.size < 8) {
       if (cachedFeed) {
         return { ...cachedFeed, ephemeris: ephemResult.data };
       }
       throw new Error(
-        'Unable to retrieve live orbital catalog from CelesTrak/NORAD servers.'
+        'Unable to retrieve live orbital catalog from CelesTrak or NORAD TLE mirror servers.'
       );
     }
 
@@ -1014,10 +1155,10 @@ async function getLiveOrbitalCatalog(forceRefresh = false): Promise<CachedOrbita
         status: ephemResult.horizonsLive ? 'live' : 'fallback',
       },
       {
-        name: 'CelesTrak / NORAD CCSDS OMM Catalog',
-        provider: 'NORAD / 18th Space Defense Squadron via CelesTrak',
+        name: catalogProviderLabel,
+        provider: 'NORAD / 18th Space Defense Squadron',
         purpose: 'Live orbital elements (ISS, NASA/ESA science missions, GPS, GEO & debris clusters)',
-        endpointOrDataset: 'celestrak.org/NORAD/elements/gp.php?FORMAT=json',
+        endpointOrDataset: catalogEndpoint,
         status: 'live',
       },
       {
@@ -1047,8 +1188,8 @@ async function getLiveOrbitalCatalog(forceRefresh = false): Promise<CachedOrbita
       fetchedAtMs: Date.now(),
       fetchedAtUtc: new Date().toISOString(),
       source: ephemResult.horizonsLive
-        ? 'NASA/JPL Horizons DE441 + NORAD CelesTrak OMM'
-        : 'NORAD CelesTrak OMM + Astronomical Ephemeris',
+        ? `NASA/JPL Horizons DE441 + ${catalogShortName}`
+        : `${catalogShortName} + Astronomical Ephemeris`,
       objects,
       conjunctions,
       ephemeris: ephemResult.data,

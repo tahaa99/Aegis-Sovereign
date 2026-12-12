@@ -241,13 +241,14 @@ function createSharedCraftAssets(
   const charredDebrisMat = new THREE.MeshStandardMaterial({
     map: spaceTex.debrisAlbedoMap,
     normalMap: spaceTex.debrisNormalMap,
-    normalScale: new THREE.Vector2(1.3, 1.3),
+    normalScale: new THREE.Vector2(1.45, 1.45),
     roughnessMap: spaceTex.debrisRoughnessMap,
-    color: 0xb45309,
-    emissive: new THREE.Color(0x7c2d12),
-    emissiveIntensity: 0.14,
-    metalness: 0.62,
+    color: 0x6b6058,
+    emissive: new THREE.Color(0x2a1810),
+    emissiveIntensity: 0.02,
+    metalness: 0.72,
     roughness: 1.0,
+    side: THREE.DoubleSide,
   });
 
   const solarWingGeo = new THREE.BoxGeometry(0.32, 0.008, 0.125);
@@ -280,36 +281,64 @@ function createSharedCraftAssets(
   const nozzleBellGeo = new THREE.LatheGeometry(bellProfile, 16);
   nozzleBellGeo.rotateX(Math.PI / 2);
 
-  // Jagged sheared hull panel via ExtrudeGeometry
+  // Curved jagged sheared fuselage hull panel via ExtrudeGeometry + cylindrical bend
   const plateShape = new THREE.Shape();
-  plateShape.moveTo(-0.07, -0.04);
-  plateShape.lineTo(0.02, -0.06);
-  plateShape.lineTo(0.085, -0.01);
-  plateShape.lineTo(0.055, 0.065);
-  plateShape.lineTo(-0.035, 0.05);
-  plateShape.lineTo(-0.08, 0.01);
+  plateShape.moveTo(-0.082, -0.046);
+  plateShape.lineTo(-0.015, -0.068);
+  plateShape.lineTo(0.032, -0.052);
+  plateShape.lineTo(0.092, -0.014);
+  plateShape.lineTo(0.062, 0.038);
+  plateShape.lineTo(0.072, 0.068);
+  plateShape.lineTo(-0.022, 0.058);
+  plateShape.lineTo(-0.058, 0.032);
+  plateShape.lineTo(-0.088, 0.008);
   plateShape.closePath();
   const jaggedPlateGeo = new THREE.ExtrudeGeometry(plateShape, {
-    depth: 0.012,
+    depth: 0.009,
     bevelEnabled: true,
-    bevelThickness: 0.003,
-    bevelSize: 0.003,
+    bevelThickness: 0.002,
+    bevelSize: 0.002,
     bevelSegments: 1,
   });
+  {
+    const pAttr = jaggedPlateGeo.attributes.position;
+    for (let i = 0; i < pAttr.count; i++) {
+      const px = pAttr.getX(i);
+      const py = pAttr.getY(i);
+      const pz = pAttr.getZ(i);
+      // Slight cylindrical fuselage bend + torn edge curl
+      const bend = px * px * 2.1 + (py > 0.025 ? (py - 0.025) * 0.22 : 0);
+      pAttr.setZ(i, pz + bend - 0.006);
+    }
+    jaggedPlateGeo.computeVertexNormals();
+  }
 
-  // Shattered solar panel remnant via ExtrudeGeometry
+  // Shattered solar panel remnant with realistic stepped break line
   const brokenSolarShape = new THREE.Shape();
-  brokenSolarShape.moveTo(-0.11, -0.045);
-  brokenSolarShape.lineTo(0.08, -0.045);
-  brokenSolarShape.lineTo(0.11, -0.005);
-  brokenSolarShape.lineTo(0.05, 0.025);
-  brokenSolarShape.lineTo(0.095, 0.052);
-  brokenSolarShape.lineTo(-0.11, 0.048);
+  brokenSolarShape.moveTo(-0.125, -0.05);
+  brokenSolarShape.lineTo(0.04, -0.05);
+  brokenSolarShape.lineTo(0.095, -0.032);
+  brokenSolarShape.lineTo(0.065, -0.008);
+  brokenSolarShape.lineTo(0.118, 0.012);
+  brokenSolarShape.lineTo(0.052, 0.032);
+  brokenSolarShape.lineTo(0.088, 0.054);
+  brokenSolarShape.lineTo(-0.125, 0.05);
   brokenSolarShape.closePath();
   const brokenSolarGeo = new THREE.ExtrudeGeometry(brokenSolarShape, {
-    depth: 0.007,
+    depth: 0.006,
     bevelEnabled: false,
   });
+  {
+    const sAttr = brokenSolarGeo.attributes.position;
+    for (let i = 0; i < sAttr.count; i++) {
+      const sx = sAttr.getX(i);
+      const sy = sAttr.getY(i);
+      const sz = sAttr.getZ(i);
+      // Subtle twist along broken wing length
+      sAttr.setZ(i, sz + sx * sy * 1.4);
+    }
+    brokenSolarGeo.computeVertexNormals();
+  }
 
   disposables.push(
     alloyMat,
@@ -726,15 +755,34 @@ function createDebrisObjectMesh(
       group.add(copv);
     }
 
-    // 5. Contoured Rocket Engine Bell Nozzle (Exterior + Soot Interior)
+    // 5. Contoured Rocket Engine Bell Nozzle (Exterior + Soot Interior) + Feed Pipes
     const bellExt = new THREE.Mesh(assets.nozzleBellGeo, assets.nozzleExtMat);
     bellExt.position.z = -0.175;
     group.add(bellExt);
 
     const bellInt = new THREE.Mesh(assets.nozzleBellGeo, assets.nozzleIntMat);
     bellInt.position.z = -0.175;
-    bellInt.scale.setScalar(0.95);
+    bellInt.scale.setScalar(0.94);
     group.add(bellInt);
+
+    // 6. Axial stiffening stringers & RCS thruster pods
+    const stringerGeo = new THREE.BoxGeometry(0.009, 0.009, 0.25);
+    assets.disposables.push(stringerGeo);
+    for (let s = 0; s < 4; s++) {
+      const ang = (s * Math.PI) / 2 + 0.4;
+      const st = new THREE.Mesh(stringerGeo, assets.alloyMat);
+      st.position.set(Math.cos(ang) * 0.072, Math.sin(ang) * 0.072, 0.0);
+      st.rotation.z = ang;
+      group.add(st);
+    }
+
+    const rcsGeo = new THREE.BoxGeometry(0.022, 0.018, 0.028);
+    assets.disposables.push(rcsGeo);
+    for (const side of [-1, 1]) {
+      const rcs = new THREE.Mesh(rcsGeo, assets.darkCarbonMat);
+      rcs.position.set(side * 0.074, -0.015, 0.13);
+      group.add(rcs);
+    }
 
     group.scale.setScalar(1.22);
     return group;
@@ -743,70 +791,152 @@ function createDebrisObjectMesh(
   const variant = variantIndex % 3;
 
   if (variant === 0) {
-    // Variant 0: Torn Photovoltaic Solar Wing Remnant on Bent Truss
+    // Variant 0: Torn Photovoltaic Solar Wing on Bent Aluminum Truss & Hinge Yoke
     const boom = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.01, 0.012, 0.26, 6),
+      new THREE.CylinderGeometry(0.009, 0.011, 0.3, 6),
       assets.alloyMat
     );
     boom.rotation.z = Math.PI / 2;
     assets.disposables.push(boom.geometry);
     group.add(boom);
 
+    const yoke = new THREE.Mesh(
+      new THREE.BoxGeometry(0.032, 0.028, 0.045),
+      assets.darkCarbonMat
+    );
+    yoke.position.set(-0.125, 0, 0);
+    assets.disposables.push(yoke.geometry);
+    group.add(yoke);
+
     const wingFrag = new THREE.Mesh(assets.brokenSolarGeo, assets.solarMat);
-    wingFrag.position.set(0.01, 0.01, 0);
-    wingFrag.rotation.set(0.32, 0.14, -0.12);
+    wingFrag.position.set(0.012, 0.008, 0);
+    wingFrag.rotation.set(0.32, 0.14, -0.1);
     group.add(wingFrag);
 
+    // Backing aluminum frame ribs visible across torn edge
+    const ribGeo = new THREE.BoxGeometry(0.008, 0.012, 0.105);
+    assets.disposables.push(ribGeo);
+    for (const rx of [-0.075, -0.015, 0.042]) {
+      const rib = new THREE.Mesh(ribGeo, assets.alloyMat);
+      rib.position.set(rx, 0.005, 0.0);
+      rib.rotation.set(0.32, 0.14, -0.1);
+      group.add(rib);
+    }
+
+    // Torn Kapton MLI strip trailing off hinge
     const kaptonRibbon = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.005, 0.055),
+      new THREE.BoxGeometry(0.11, 0.003, 0.042),
       assets.kaptonGoldMat
     );
-    kaptonRibbon.position.set(-0.075, -0.02, 0.02);
-    kaptonRibbon.rotation.set(-0.5, 0.4, 0.35);
+    kaptonRibbon.position.set(-0.088, -0.022, 0.026);
+    kaptonRibbon.rotation.set(-0.48, 0.42, 0.38);
     assets.disposables.push(kaptonRibbon.geometry);
     group.add(kaptonRibbon);
 
-    group.scale.setScalar(1.28);
+    // Snapped wire stub
+    const wire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0035, 0.0035, 0.11, 5),
+      assets.kaptonGoldMat
+    );
+    wire.position.set(0.095, 0.018, 0.012);
+    wire.rotation.set(0.5, 0.2, 1.1);
+    assets.disposables.push(wire.geometry);
+    group.add(wire);
+
+    group.scale.setScalar(1.26);
     return group;
   }
 
   if (variant === 2) {
-    // Variant 2: Fractured Adapter Collar & Titanium Tank Shell
+    // Variant 2: Fractured Adapter Collar, Ruptured Titanium Dome & Plumbing
     const arcRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.075, 0.014, 6, 12, Math.PI * 1.35),
+      new THREE.TorusGeometry(0.082, 0.013, 6, 16, Math.PI * 1.42),
       assets.shearedMetalMat
     );
     arcRing.rotation.set(0.5, 0.2, 0.4);
     assets.disposables.push(arcRing.geometry);
     group.add(arcRing);
 
+    // Bolt flange tabs along collar arc
+    const boltGeo = new THREE.BoxGeometry(0.014, 0.01, 0.018);
+    assets.disposables.push(boltGeo);
+    for (let b = 0; b < 5; b++) {
+      const ba = 0.2 + b * 0.85;
+      const tab = new THREE.Mesh(boltGeo, assets.darkCarbonMat);
+      tab.position.set(Math.cos(ba) * 0.092, Math.sin(ba) * 0.092, 0);
+      tab.rotation.z = ba;
+      arcRing.add(tab);
+    }
+
+    // Ruptured curved titanium pressure vessel shell
+    const domeGeo = new THREE.SphereGeometry(
+      0.068,
+      12,
+      8,
+      0,
+      Math.PI * 1.28,
+      0.18,
+      Math.PI * 0.68
+    );
+    assets.disposables.push(domeGeo);
+    const dome = new THREE.Mesh(domeGeo, assets.hullAlloyMat);
+    dome.position.set(-0.018, 0.008, -0.01);
+    dome.rotation.set(0.7, -0.4, 0.9);
+    group.add(dome);
+
     const charShard = new THREE.Mesh(
       assets.jaggedPlateGeo,
       assets.charredDebrisMat
     );
-    charShard.scale.set(0.85, 0.72, 1.0);
-    charShard.position.set(0.02, -0.01, 0.02);
+    charShard.scale.set(0.92, 0.76, 1.0);
+    charShard.position.set(0.025, -0.012, 0.022);
     charShard.rotation.set(-0.4, 0.8, 0.3);
     group.add(charShard);
 
+    // Exposed propellant tube
+    const tube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.006, 0.006, 0.19, 6),
+      assets.alloyMat
+    );
+    tube.position.set(0.032, 0.028, -0.015);
+    tube.rotation.set(1.1, 0.3, -0.6);
+    assets.disposables.push(tube.geometry);
+    group.add(tube);
+
     const foilChunk = new THREE.Mesh(
-      new THREE.BoxGeometry(0.075, 0.008, 0.06),
+      new THREE.BoxGeometry(0.082, 0.004, 0.056),
       assets.kaptonGoldMat
     );
-    foilChunk.position.set(-0.035, 0.028, -0.01);
+    foilChunk.position.set(-0.038, 0.03, -0.014);
     foilChunk.rotation.set(0.6, -0.4, 0.5);
     assets.disposables.push(foilChunk.geometry);
     group.add(foilChunk);
 
-    group.scale.setScalar(1.28);
+    group.scale.setScalar(1.26);
     return group;
   }
 
-  // Variant 1: Jagged Multi-Shard Spacecraft Hull Wreckage
+  // Variant 1: Curved Spacecraft Fairing Wreckage with Exposed Bulkhead Ribs & MLI Blanket
+  const fairingGeo = new THREE.CylinderGeometry(
+    0.082,
+    0.095,
+    0.2,
+    12,
+    1,
+    true,
+    0,
+    Math.PI * 0.92
+  );
+  assets.disposables.push(fairingGeo);
+  const fairingShell = new THREE.Mesh(fairingGeo, assets.hullAlloyMat);
+  fairingShell.rotation.set(0.55, 0.45, -0.35);
+  group.add(fairingShell);
+
   const mainPlate = new THREE.Mesh(
     assets.jaggedPlateGeo,
     assets.shearedMetalMat
   );
+  mainPlate.position.set(-0.02, -0.015, 0.028);
   mainPlate.rotation.set(0.35, 0.2, -0.4);
   group.add(mainPlate);
 
@@ -814,39 +944,40 @@ function createDebrisObjectMesh(
     assets.jaggedPlateGeo,
     assets.charredDebrisMat
   );
-  charPlate.scale.set(0.78, 0.68, 1.1);
-  charPlate.position.set(0.03, -0.02, 0.02);
+  charPlate.scale.set(0.76, 0.66, 1.05);
+  charPlate.position.set(0.038, -0.022, 0.022);
   charPlate.rotation.set(-0.6, 0.9, 0.5);
   group.add(charPlate);
 
-  const tankShard = new THREE.Mesh(
-    new THREE.SphereGeometry(0.048, 8, 6, 0, Math.PI * 1.25, 0, Math.PI * 0.72),
-    assets.alloyMat
-  );
-  tankShard.position.set(-0.04, 0.025, 0.02);
-  tankShard.rotation.set(0.8, 0.4, 1.1);
-  assets.disposables.push(tankShard.geometry);
-  group.add(tankShard);
+  // Interior bulkhead stiffener ribs
+  const ribGeo = new THREE.BoxGeometry(0.01, 0.018, 0.145);
+  assets.disposables.push(ribGeo);
+  for (const offset of [-0.03, 0.02]) {
+    const rib = new THREE.Mesh(ribGeo, assets.darkCarbonMat);
+    rib.position.set(offset, 0.012, 0.0);
+    rib.rotation.set(0.45, 0.35, -0.4);
+    group.add(rib);
+  }
 
   const kaptonFlap = new THREE.Mesh(
-    new THREE.BoxGeometry(0.09, 0.006, 0.06),
+    new THREE.BoxGeometry(0.098, 0.0035, 0.064),
     assets.kaptonGoldMat
   );
-  kaptonFlap.position.set(0.045, 0.032, -0.025);
-  kaptonFlap.rotation.set(0.4, -0.5, 0.65);
+  kaptonFlap.position.set(0.048, 0.036, -0.028);
+  kaptonFlap.rotation.set(0.42, -0.5, 0.68);
   assets.disposables.push(kaptonFlap.geometry);
   group.add(kaptonFlap);
 
   const bentStrut = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0085, 0.0085, 0.17, 6),
+    new THREE.CylinderGeometry(0.007, 0.007, 0.22, 6),
     assets.darkCarbonMat
   );
-  bentStrut.position.set(-0.02, -0.015, -0.01);
+  bentStrut.position.set(-0.026, -0.018, -0.012);
   bentStrut.rotation.set(0.9, 0.3, -0.8);
   assets.disposables.push(bentStrut.geometry);
   group.add(bentStrut);
 
-  group.scale.setScalar(1.28);
+  group.scale.setScalar(1.26);
   return group;
 }
 
@@ -1336,26 +1467,40 @@ export function buildOrbitalScene(
   }
   scene.add(shellsGroup);
 
-  // 4. Instanced Background Debris Cloud (280 jagged metallic shards orbiting LEO bands)
+  // 4. Instanced Background Debris Cloud (280 realistic sheared metallic hull shards)
   const cloudCount = 280;
-  const debrisFragGeo = new THREE.IcosahedronGeometry(0.044, 0);
+  // Build a flat, jagged, slightly curved sheet-metal shard (like torn satellite/fairing skin)
+  const shardShape = new THREE.Shape();
+  shardShape.moveTo(-0.055, -0.026);
+  shardShape.lineTo(0.008, -0.038);
+  shardShape.lineTo(0.062, -0.012);
+  shardShape.lineTo(0.046, 0.032);
+  shardShape.lineTo(-0.018, 0.042);
+  shardShape.lineTo(-0.06, 0.014);
+  shardShape.closePath();
+  const debrisFragGeo = new THREE.ExtrudeGeometry(shardShape, {
+    depth: 0.006,
+    bevelEnabled: false,
+  });
   const fragPosAttr = debrisFragGeo.attributes.position;
   for (let vi = 0; vi < fragPosAttr.count; vi++) {
     const vx = fragPosAttr.getX(vi);
     const vy = fragPosAttr.getY(vi);
     const vz = fragPosAttr.getZ(vi);
-    const warp = 0.65 + 0.65 * Math.abs(Math.sin(vx * 37.1 + vy * 53.7 + vz * 19.3));
-    fragPosAttr.setXYZ(vi, vx * warp * 1.35, vy * warp * 0.52, vz * warp);
+    // Curve & slightly twist each hull fragment so it catches sunlight glints realistically
+    const bend = vx * vx * 4.5 + vx * vy * 2.4;
+    fragPosAttr.setXYZ(vi, vx * 1.15, vy * 0.92, vz + bend - 0.004);
   }
   debrisFragGeo.computeVertexNormals();
   const debrisFragMat = new THREE.MeshStandardMaterial({
     map: spaceTex.debrisAlbedoMap,
     normalMap: spaceTex.debrisNormalMap,
-    normalScale: new THREE.Vector2(1.1, 1.1),
+    normalScale: new THREE.Vector2(1.2, 1.2),
     roughnessMap: spaceTex.debrisRoughnessMap,
     color: 0xffffff,
-    metalness: 0.86,
+    metalness: 0.88,
     roughness: 1.0,
+    side: THREE.DoubleSide,
   });
   const debrisCloudInstanced = new THREE.InstancedMesh(
     debrisFragGeo,

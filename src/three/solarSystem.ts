@@ -672,17 +672,54 @@ function createUranusRingTexture(maxAnisotropy: number): THREE.CanvasTexture {
 }
 
 function buildWarpedAsteroidGeometry(radius: number): THREE.IcosahedronGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 1);
+  const geo = new THREE.IcosahedronGeometry(radius, 2);
   const pos = geo.attributes.position;
+  // Seeded crater centers on the unit sphere for realistic impact pits
+  const craters: Array<{ dir: THREE.Vector3; rad: number; depth: number }> = [
+    { dir: new THREE.Vector3(0.65, 0.45, 0.61).normalize(), rad: 0.48, depth: 0.16 },
+    { dir: new THREE.Vector3(-0.72, 0.25, -0.64).normalize(), rad: 0.42, depth: 0.14 },
+    { dir: new THREE.Vector3(0.15, -0.84, 0.52).normalize(), rad: 0.52, depth: 0.18 },
+    { dir: new THREE.Vector3(-0.32, 0.81, -0.49).normalize(), rad: 0.36, depth: 0.12 },
+    { dir: new THREE.Vector3(0.88, -0.35, -0.32).normalize(), rad: 0.34, depth: 0.11 },
+  ];
+  const v = new THREE.Vector3();
+
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const warp =
-      0.72 +
-      0.42 * Math.abs(Math.sin(x * 11.7 + y * 19.3 + z * 7.1)) +
-      0.16 * Math.cos(x * 23.1 - z * 17.5);
-    pos.setXYZ(i, x * warp * 1.15, y * warp * 0.78, z * warp);
+    v.set(x, y, z).normalize();
+
+    // Multi-octave rocky ridge displacement
+    const low =
+      0.86 +
+      0.19 * Math.sin(v.x * 3.1 + v.y * 2.7 - v.z * 2.3) +
+      0.11 * Math.cos(v.y * 5.2 - v.z * 4.4 + v.x * 1.9);
+    const high =
+      0.065 * Math.sin(v.x * 11.7 + v.y * 13.3 + v.z * 9.1) +
+      0.045 * Math.cos(v.x * 19.1 - v.z * 16.5 + v.y * 7.8);
+
+    // Real impact crater bowl + slight raised ejecta rim
+    let craterOffset = 0;
+    for (let c = 0; c < craters.length; c++) {
+      const cr = craters[c];
+      const angDist = Math.acos(THREE.MathUtils.clamp(v.dot(cr.dir), -1, 1));
+      if (angDist < cr.rad) {
+        const t = angDist / cr.rad;
+        const bowl = (1 - t * t) * cr.depth;
+        const rim = t > 0.72 ? Math.sin(((t - 0.72) / 0.28) * Math.PI) * cr.depth * 0.22 : 0;
+        craterOffset += rim - bowl;
+      }
+    }
+
+    const rScale = Math.max(0.45, low + high + craterOffset);
+    // Asymmetric elongated asteroid proportions (Bennu / Eros / Itokawa style)
+    pos.setXYZ(
+      i,
+      v.x * radius * rScale * 1.28,
+      v.y * radius * rScale * 0.74,
+      v.z * radius * rScale * 0.96
+    );
   }
   geo.computeVertexNormals();
   return geo;
