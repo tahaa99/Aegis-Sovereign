@@ -7,7 +7,7 @@ Built for **BuilderSpace Challenge 2026** (*GDGoC IST × GDG Islamabad — Road 
 * **Live App:** `https://aegis-sovereign.ai.studio/`
 * **Demo Video:** `[INSERT DEMO VIDEO URL]`
 * **Google Stitch Design:** `https://stitch.google.com/projects/10696908543954412020]`
-* **LinkedIn Post:** `[INSERT LINKEDIN ANNOUNCEMENT URL]`
+* **LinkedIn Post:** `https://lnkd.in/p/g4_yfrMs`
 
 ---
 
