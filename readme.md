@@ -22,7 +22,7 @@ Built for **BuilderSpace Challenge 2026** (*GDGoC IST × GDG Islamabad — Road 
 
 ---
 
-## 1. Executive Summary & Pitch
+## Executive Summary & Pitch
 
 **Orbital Sentinel 3D** is an interactive, real-time space situational awareness and collision-risk visualization platform built to make orbital congestion understandable, inspectable, and actionable.
 
@@ -30,16 +30,16 @@ By combining live, time-synchronized NASA orbital telemetry, an interactive Thre
 
 ---
 
-## 2. Problem Statement & Domain Study
+## Problem Statement
 
-### 2.1 The Problem
+### The Problem
 Low Earth Orbit (LEO) and adjacent orbital shells are increasingly crowded with active satellites, spent rocket stages, defunct spacecraft, and high-velocity debris fragments. Moving at roughly **7–8 km/s** in LEO, even small debris fragments carry catastrophic kinetic energy. Existing orbital tracking feeds provide raw telemetry and catalog entries, but suffer from three practical gaps:
 
 1. **Low Spatial Intuition:** Tabular orbital elements and raw conjunction alerts are difficult to interpret rapidly without interactive 3D spatial context across Earth and the wider solar system.
 2. **Fragmented Risk Reasoning:** Raw telemetry does not automatically synthesize trajectory behavior, historical collision patterns, close-approach context, or human-readable operator guidance.
 3. **Brittle Telemetry Dependencies:** Real-world tracking pipelines face server downtime, delayed updates, clock drift, and API rate limits, often causing visualization tools to fail silently or display misleading positions.
 
-### 2.2 Planning & Feasibility Study
+### Planning
 During pre-event research and domain analysis at the **Institute of Space Technology (IST)**, our team evaluated orbital conjunction workflows, time-synchronization sensitivity, and Google's generative AI and cloud ecosystem:
 
 * **Visualization:** Browser-based WebGL (`Three.js`) enables smooth 60fps 3D rendering of Earth and the solar system, camera fly-to inspection, and object filtering without requiring desktop client installation.
@@ -48,7 +48,7 @@ During pre-event research and domain analysis at the **Institute of Space Techno
 
 ---
 
-## 3. Event-Day Features Implemented (December 12, 2026)
+## Event-Day Features Implemented (December 12, 2026)
 
 During the live **BuilderSpace Challenge 2026** build sprint at IST, our team implemented four major functional and visual upgrades to elevate situational awareness, usability, and predictive accuracy:
 
@@ -61,17 +61,17 @@ During the live **BuilderSpace Challenge 2026** build sprint at IST, our team im
 
 ---
 
-## 4. Execution Plan & Timeline
+## Execution Plan & Timeline
 
 Our execution followed the **BuilderSpace Challenge 2026** sprint structure across pre-event preparation and on-site development phases at IST.
 
-### 4.1 Pre-Event Foundation (Before December 12, 2026)
+### Pre-Event Foundation (Before December 12, 2026)
 * **Architecture & Prototyping:** Designed the core single-page application layout and built the initial Three.js 3D Earth, orbital rings, satellite/debris markers, and camera focus controls in **Google AI Studio**.
 * **Data & Time Synchronization:** Connected NASA data feeds and implemented UTC time-synchronization checks so orbital positions and closest-approach timelines remain aligned.
 * **AI Trajectory & Risk Pipeline:** Integrated the **Gemini API** powered by **Gemini 4 Hydrogen** to evaluate collision candidates and predict trajectories for selected satellites and debris objects.
 * **Reliability Engineering:** Built multi-step error handling, automatic server/data failover, stale-data uncertainty flags, and API retry/fallback safeguards.
 
-### 4.2 Event-Day Execution (December 12, 2026)
+### Event-Day Execution (December 12, 2026)
 
 | Phase | Focus Area | Activities Completed |
 | :--- | :--- | :--- |
@@ -81,13 +81,13 @@ Our execution followed the **BuilderSpace Challenge 2026** sprint structure acro
 
 ---
 
-## 5. Technology Stack & Google Ecosystem Integration
+## Technology Stack & Google Ecosystem Integration
 
-### 5.1 Programming Languages & Core Libraries
+### Programming Languages & Core Libraries
 
 | Technology | Role in Architecture |
 | :--- | :--- |
-| **TypeScript / JavaScript (ES2022+)** | Core application logic, state management, NASA data parsing, UTC time synchronization, object filtering, historical collision indexing, and asynchronous multi-step agent orchestration. |
+| **TypeScript / JavaScript** | Core application logic, state management, NASA data parsing, UTC time synchronization, object filtering, historical collision indexing, and asynchronous multi-step agent orchestration. |
 | **HTML5 & CSS3 (Tailwind / Modern CSS)** | Responsive single-viewport HUD layout, collapsible sidebars, telemetry badges, filter toggles, and accessible controls. |
 | **Three.js (WebGL)** | Real-time 3D rendering of the solar system, Earth, atmospheric glow, orbital trajectories, satellite/debris markers, conjunction cones, and smooth camera fly-to transitions. |
 | **Node.js / Vite** | Build tooling, module bundling, environment secret handling, and production server runtime. |
@@ -106,9 +106,9 @@ Our execution followed the **BuilderSpace Challenge 2026** sprint structure acro
 
 ---
 
-## 6. System Architecture & Multi-Step Agent Pipeline
+## System Architecture & Multi-Step Agent Pipeline
 
-### 6.1 End-to-End Architecture
+### End-to-End Architecture
 
 ```text
 [NASA Telemetry + Collision History] ──► [UTC Time Sync & Server Failover Layer]
@@ -120,17 +120,17 @@ Our execution followed the **BuilderSpace Challenge 2026** sprint structure acro
                                     [Schema Validation & Graceful Fallback Layer]
 ```
 
-### 6.2 Multi-Step Agentic Workflow
+### Multi-Step Agentic Workflow
 Rather than relying on a single monolithic prompt, **Orbital Sentinel 3D** processes orbital risk in four explicit stages:
 
-1. **Step 1 — Telemetry Ingestion & UTC Time Synchronization:** Fetches orbital records from NASA endpoints, verifies clock alignment, and automatically fails over to an alternate server or cached snapshot if an endpoint is unreachable.
-2. **Step 2 — Conjunction Screening, Object Filtering & History Lookup:** Filters active satellites and debris fragments separately by object type, orbital sector, or search query while retrieving relevant past collision records to establish historical risk baselines.
-3. **Step 3 — Trajectory & Risk Prediction (`Gemini 4 Hydrogen`):** Passes validated, time-synchronized state vectors, tracking age, and historical collision context to **Gemini 4 Hydrogen** via the Gemini API to predict trajectory evolution, evaluate collision risk, and recommend monitoring or avoidance actions.
-4. **Step 4 — Output Validation & Operator Presentation:** Validates structured response fields before updating the 3D solar-system/orbital trajectory arcs and sidebar inspector card.
+1. **Step 1 Telemetry Ingestion & UTC Time Synchronization:** Fetches orbital records from NASA endpoints, verifies clock alignment, and automatically fails over to an alternate server or cached snapshot if an endpoint is unreachable.
+2. **Step 2 Conjunction Screening, Object Filtering & History Lookup:** Filters active satellites and debris fragments separately by object type, orbital sector, or search query while retrieving relevant past collision records to establish historical risk baselines.
+3. **Step 3 Trajectory & Risk Prediction (`Gemini 4 Hydrogen`):** Passes validated, time-synchronized state vectors, tracking age, and historical collision context to **Gemini 4 Hydrogen** via the Gemini API to predict trajectory evolution, evaluate collision risk, and recommend monitoring or avoidance actions.
+4. **Step 4 Output Validation & Operator Presentation:** Validates structured response fields before updating the 3D solar-system/orbital trajectory arcs and sidebar inspector card.
 
 ---
 
-## 7. Reliability, Error Handling & Stress Testing
+## Reliability, Error Handling & Stress Testing
 
 To ensure mission-critical dependability and uninterrupted live demos, the system implements multi-layered resilience:
 
@@ -142,7 +142,7 @@ To ensure mission-critical dependability and uninterrupted live demos, the syste
 
 ---
 
-## 8. Team Details & Contributions
+## Team Details & Contributions
 
 | Team Member | Role | Key Contributions |
 | :--- | :--- | :--- |
@@ -151,7 +151,7 @@ To ensure mission-critical dependability and uninterrupted live demos, the syste
 
 ---
 
-## 9. Local Setup & Cloud Run Deployment
+## Local Setup & Cloud Run Deployment
 
 ### Prerequisites
 * **Node.js** (v20 or higher) and `npm`
