@@ -3,6 +3,7 @@ import {
   Crosshair,
   Flame,
   Radio,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -26,6 +27,7 @@ interface EventInspectorProps {
   onFocusConjunction: (eventId: string) => void;
   onFocusObject: (objectId: string) => void;
   onClearSelection: () => void;
+  onEnterFpp?: (objectId: string) => void;
 }
 
 export function RiskBadge({ risk }: { risk: RiskLevel }) {
@@ -61,6 +63,7 @@ export const EventInspector: React.FC<EventInspectorProps> = ({
   onFocusConjunction,
   onFocusObject,
   onClearSelection,
+  onEnterFpp,
 }) => {
   const selectedEvent =
     activeSelection?.type === 'conjunction'
@@ -101,8 +104,8 @@ export const EventInspector: React.FC<EventInspectorProps> = ({
     return (
       <section
         aria-label="Selected Event Inspector"
-        className={`shrink-0 p-4 bg-[#18202B] border-t border-[#3C494D] overflow-y-auto flex flex-col gap-2.5 transition-all ${
-          inspectorMode === 'simulator' ? 'max-h-[58%]' : 'max-h-[44%]'
+        className={`shrink-0 p-3 sm:p-4 bg-[#18202B] border-t border-[#3C494D] overflow-y-auto scroll-smooth-panel flex flex-col gap-2.5 transition-all ${
+          inspectorMode === 'simulator' ? 'max-h-[54%]' : 'max-h-[42%]'
         }`}
       >
         <div className="flex items-start justify-between gap-2">
@@ -231,6 +234,26 @@ export const EventInspector: React.FC<EventInspectorProps> = ({
                 <Crosshair className="w-3 h-3" />
                 <span>Focus</span>
               </button>
+              {(() => {
+                const fppTarget =
+                  secondary && secondary.kind !== 'satellite'
+                    ? secondary
+                    : primary && primary.kind !== 'satellite'
+                      ? primary
+                      : secondary ?? primary;
+                if (!fppTarget || !onEnterFpp) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onEnterFpp(fppTarget.id)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-[#653E00] text-[#FFDDB8] hover:bg-[#7A4B00] border border-[#FFB95F]/50 rounded-[6px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    title={`Ride first-person view on ${fppTarget.name}`}
+                  >
+                    <Video className="w-3 h-3" />
+                    <span>Debris FPP</span>
+                  </button>
+                );
+              })()}
               {primary && (
                 <button
                   type="button"
@@ -259,7 +282,7 @@ export const EventInspector: React.FC<EventInspectorProps> = ({
   return (
     <section
       aria-label="Selected Event Inspector"
-      className="shrink-0 p-4 bg-[#18202B] border-t border-[#3C494D] max-h-[44%] overflow-y-auto flex flex-col gap-2.5"
+      className="shrink-0 p-3 sm:p-4 bg-[#18202B] border-t border-[#3C494D] max-h-[42%] overflow-y-auto scroll-smooth-panel flex flex-col gap-2.5"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -325,14 +348,27 @@ export const EventInspector: React.FC<EventInspectorProps> = ({
         {selectedObject!.notes}
       </p>
 
-      <button
-        type="button"
-        onClick={() => onFocusObject(selectedObject!.id)}
-        className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-[#232A36] text-[#66E2FF] border border-[#66E2FF]/60 hover:border-[#66E2FF] rounded-[6px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-      >
-        <Crosshair className="w-3.5 h-3.5" />
-        <span>Focus Object</span>
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onFocusObject(selectedObject!.id)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-[#232A36] text-[#66E2FF] border border-[#66E2FF]/60 hover:border-[#66E2FF] rounded-[6px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Crosshair className="w-3.5 h-3.5" />
+          <span>Focus Object</span>
+        </button>
+        {onEnterFpp && (
+          <button
+            type="button"
+            onClick={() => onEnterFpp(selectedObject!.id)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-[#653E00] text-[#FFDDB8] hover:bg-[#7A4B00] border border-[#FFB95F]/50 rounded-[6px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={`Enter first-person perspective riding ${selectedObject!.name}`}
+          >
+            <Video className="w-3.5 h-3.5" />
+            <span>{selectedObject!.kind !== 'satellite' ? 'Enter FPP' : 'Object FPP'}</span>
+          </button>
+        )}
+      </div>
     </section>
   );
 };

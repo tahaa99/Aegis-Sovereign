@@ -170,3 +170,17 @@ export interface ActiveManeuverSimulation {
   result: ManeuverSimulationResult;
 }
 
+export interface CollisionHistoryEntry {
+  eventId: string;
+  code: string;
+  title: string;
+  sector: OrbitalSector;
+  riskLevel: RiskLevel;
+  missDistanceKm: number;
+  relativeVelocityKmS: number;
+  collisionProbability: number;
+  tcaMinutes: number;
+  viewedAtUtc: string;
+  simulatedMissKm?: number;
+  simulatedRiskLevel?: SimulatedRiskStatus;
+}

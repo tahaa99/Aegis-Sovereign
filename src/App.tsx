@@ -3,6 +3,7 @@ import { CONJUNCTION_EVENTS, ORBITAL_OBJECTS } from './data/orbitalData';
 import {
   ActiveManeuverSimulation,
   ActiveSelection,
+  CollisionHistoryEntry,
   ConjunctionEvent,
   DataSourceAttribution,
   EarthEphemeris,
@@ -22,6 +23,53 @@ export interface LiveFeedStatus {
   isLive: boolean;
   isSyncing: boolean;
   error: string | null;
+}
+
+const COLLISION_HISTORY_STORAGE_KEY = 'aegis_sovereign_collision_history_v1';
+const MAX_COLLISION_HISTORY = 2;
+
+function loadCollisionHistory(): CollisionHistoryEntry[] {
+  try {
+    const raw = window.localStorage.getItem(COLLISION_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is CollisionHistoryEntry =>
+          item &&
+          typeof item.eventId === 'string' &&
+          typeof item.title === 'string' &&
+          typeof item.missDistanceKm === 'number'
+      )
+      .slice(0, MAX_COLLISION_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+function toHistoryEntry(
+  event: ConjunctionEvent,
+  sim?: ActiveManeuverSimulation | null
+): CollisionHistoryEntry {
+  return {
+    eventId: event.id,
+    code: event.code,
+    title: event.title,
+    sector: event.sector,
+    riskLevel: event.riskLevel,
+    missDistanceKm: event.missDistanceKm,
+    relativeVelocityKmS: event.relativeVelocityKmS,
+    collisionProbability: event.collisionProbability,
+    tcaMinutes: event.tcaMinutes,
+    viewedAtUtc: new Date().toISOString(),
+    ...(sim && sim.input.eventId === event.id
+      ? {
+          simulatedMissKm: sim.result.predictedMissDistanceKm,
+          simulatedRiskLevel: sim.result.newRiskLevel,
+        }
+      : {}),
+  };
 }
 
 const DEFAULT_SOURCES: DataSourceAttribution[] = [
@@ -86,10 +134,122 @@ export function App() {
   const [showShells, setShowShells] = useState(true);
   const [activeSimulation, setActiveSimulation] =
     useState<ActiveManeuverSimulation | null>(null);
-  const [feedTab, setFeedTab] = useState<'collisions' | 'catalog'>('collisions');
+  const [feedTab, setFeedTab] = useState<'collisions' | 'catalog' | 'history'>('collisions');
   const [inspectorMode, setInspectorMode] = useState<'telemetry' | 'simulator'>('telemetry');
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [railSection, setRailSection] = useState<RailSection>('screening');
+  const [collisionHistory, setCollisionHistory] = useState<CollisionHistoryEntry[]>(() =>
+    loadCollisionHistory()
+  );
+  const [fppObjectId, setFppObjectId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        COLLISION_HISTORY_STORAGE_KEY,
+        JSON.stringify(collisionHistory.slice(0, MAX_COLLISION_HISTORY))
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [collisionHistory]);
+
+  const recordCollisionInHistory = useCallback(
+    (event: ConjunctionEvent, sim?: ActiveManeuverSimulation | null) => {
+      const nextEntry = toHistoryEntry(event, sim);
+      setCollisionHistory((prev) => {
+        const deduped = prev.filter((item) => item.eventId !== event.id);
+        return [nextEntry, ...deduped].slice(0, MAX_COLLISION_HISTORY);
+      });
+    },
+    []
+  );
+
+  const handleSimulationChange = useCallback(
+    (sim: ActiveManeuverSimulation | null) => {
+      setActiveSimulation(sim);
+      if (!sim) return;
+      const event = conjunctions.find((c) => c.id === sim.input.eventId);
+      if (event) {
+        recordCollisionInHistory(event, sim);
+      }
+    },
+    [conjunctions, recordCollisionInHistory]
+  );
+
+  const handleClearHistory = useCallback(() => {
+    setCollisionHistory([]);
+  }, []);
+
+  const debrisIds = useMemo(
+    () => objects.filter((o) => o.kind !== 'satellite').map((o) => o.id),
+    [objects]
+  );
+
+  const handleEnterFpp = useCallback(
+    (objectId?: string) => {
+      if (objectId && objects.some((o) => o.id === objectId)) {
+        setFppObjectId(objectId);
+        setActiveSelection({ type: 'object', objectId });
+        return;
+      }
+      if (activeSelection?.type === 'object') {
+        const selObj = objects.find((o) => o.id === activeSelection.objectId);
+        if (selObj && selObj.kind !== 'satellite') {
+          setFppObjectId(selObj.id);
+          return;
+        }
+      }
+      if (activeSelection?.type === 'conjunction') {
+        const conj = conjunctions.find((c) => c.id === activeSelection.eventId);
+        if (conj) {
+          const sec = objects.find((o) => o.id === conj.secondaryObjectId);
+          const pri = objects.find((o) => o.id === conj.primaryObjectId);
+          const target =
+            sec && sec.kind !== 'satellite'
+              ? sec
+              : pri && pri.kind !== 'satellite'
+                ? pri
+                : sec ?? pri;
+          if (target) {
+            setFppObjectId(target.id);
+            setActiveSelection({ type: 'object', objectId: target.id });
+            return;
+          }
+        }
+      }
+      const fallbackId = debrisIds[0] ?? objects[0]?.id ?? null;
+      if (fallbackId) {
+        setFppObjectId(fallbackId);
+        setActiveSelection({ type: 'object', objectId: fallbackId });
+      }
+    },
+    [activeSelection, conjunctions, debrisIds, objects]
+  );
+
+  const handleExitFpp = useCallback(() => {
+    setFppObjectId(null);
+  }, []);
+
+  const handleCycleDebrisFpp = useCallback(() => {
+    const pool = debrisIds.length > 0 ? debrisIds : objects.map((o) => o.id);
+    if (pool.length === 0) return;
+    const idx = fppObjectId ? pool.indexOf(fppObjectId) : -1;
+    const nextId = pool[(idx + 1) % pool.length];
+    setFppObjectId(nextId);
+    setActiveSelection({ type: 'object', objectId: nextId });
+  }, [debrisIds, fppObjectId, objects]);
+
+  useEffect(() => {
+    if (!fppObjectId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFppObjectId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fppObjectId]);
 
   const syncLiveFeed = useCallback(async (forceRefresh = false) => {
     setFeedStatus((prev) => ({ ...prev, isSyncing: true, error: null }));
@@ -310,20 +470,32 @@ export function App() {
     [conjunctions, objectById]
   );
 
-  const handleFocusConjunction = useCallback((eventId: string) => {
-    setObjectKindFilter('all');
-    setActiveSelection({ type: 'conjunction', eventId });
-    setActiveSimulation((prev) =>
-      prev && prev.input.eventId === eventId ? prev : null
-    );
-    setFlyToRequest({
-      kind: 'conjunction',
-      id: eventId,
-      nonce: Date.now() + Math.random(),
-    });
-  }, []);
+  const handleFocusConjunction = useCallback(
+    (eventId: string) => {
+      setFppObjectId(null);
+      setObjectKindFilter('all');
+      setActiveSelection({ type: 'conjunction', eventId });
+      setActiveSimulation((prev) =>
+        prev && prev.input.eventId === eventId ? prev : null
+      );
+      const event = conjunctions.find((c) => c.id === eventId);
+      if (event) {
+        recordCollisionInHistory(
+          event,
+          activeSimulation?.input.eventId === eventId ? activeSimulation : null
+        );
+      }
+      setFlyToRequest({
+        kind: 'conjunction',
+        id: eventId,
+        nonce: Date.now() + Math.random(),
+      });
+    },
+    [activeSimulation, conjunctions, recordCollisionInHistory]
+  );
 
   const handleFocusObject = useCallback((objectId: string) => {
+    setFppObjectId(null);
     setActiveSelection({ type: 'object', objectId });
     setActiveSimulation(null);
     setFlyToRequest({
@@ -376,6 +548,7 @@ export function App() {
   );
 
   const handleResetView = useCallback(() => {
+    setFppObjectId(null);
     setActiveSelection(null);
     setActiveSimulation(null);
     setFlyToRequest({
@@ -385,6 +558,7 @@ export function App() {
   }, []);
 
   const handleClearSelection = useCallback(() => {
+    setFppObjectId(null);
     setActiveSelection(null);
     setActiveSimulation(null);
   }, []);
@@ -398,7 +572,7 @@ export function App() {
   }, [filteredConjunctions, filteredObjects, handleFocusConjunction, handleFocusObject]);
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0C141F] text-[#DBE3F3]">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#0C141F] text-[#DBE3F3]">
       <TopBar
         totalObjects={objects.length}
         activeAlertsCount={conjunctions.length}
@@ -411,10 +585,11 @@ export function App() {
         onSyncLiveFeed={() => void syncLiveFeed(true)}
       />
 
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row relative">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row relative overflow-hidden">
         <CommandRail
           activeSection={railSection}
           showShells={showShells}
+          historyCount={collisionHistory.length}
           onSelectScreening={() => {
             setRailSection('screening');
             setFeedTab('collisions');
@@ -428,6 +603,10 @@ export function App() {
             setRailSection('matrix');
             setFeedTab('collisions');
             setRiskFilter('High Risk');
+          }}
+          onSelectHistory={() => {
+            setRailSection('history');
+            setFeedTab('history');
           }}
           onToggleLayers={() => {
             setRailSection('layers');
@@ -457,7 +636,13 @@ export function App() {
           feedTab={feedTab}
           onFeedTabChange={(tab) => {
             setFeedTab(tab);
-            setRailSection(tab === 'catalog' ? 'fleet' : 'screening');
+            setRailSection(
+              tab === 'catalog'
+                ? 'fleet'
+                : tab === 'history'
+                  ? 'history'
+                  : 'screening'
+            );
           }}
           inspectorMode={inspectorMode}
           onInspectorModeChange={(mode) => {
@@ -468,9 +653,12 @@ export function App() {
           filteredObjects={filteredObjects}
           allConjunctions={conjunctions}
           allObjects={objects}
+          collisionHistory={collisionHistory}
+          onClearHistory={handleClearHistory}
+          onEnterFpp={handleEnterFpp}
           activeSelection={activeSelection}
           activeSimulation={activeSimulation}
-          onSimulationChange={setActiveSimulation}
+          onSimulationChange={handleSimulationChange}
           onFocusConjunction={handleFocusConjunction}
           onFocusObject={handleFocusObject}
           onClearSelection={handleClearSelection}
@@ -481,7 +669,7 @@ export function App() {
 
         <main
           aria-label="3D Orbital Debris Viewport"
-          className="flex-1 h-[54vh] lg:h-full relative min-w-0 min-h-0 bg-[#070F19] order-1 lg:order-none"
+          className="w-full h-[42dvh] min-h-[240px] shrink-0 lg:shrink lg:h-full lg:w-auto lg:flex-1 relative min-w-0 bg-[#070F19] order-1 lg:order-none"
         >
           <OrbitalViewport
             objects={objects}
@@ -500,6 +688,10 @@ export function App() {
             showDebrisCloud={objectKindFilter !== 'satellite'}
             onResetView={handleResetView}
             ephemeris={ephemeris}
+            fppObjectId={fppObjectId}
+            onEnterFpp={() => handleEnterFpp()}
+            onExitFpp={handleExitFpp}
+            onCycleDebrisFpp={handleCycleDebrisFpp}
           />
         </main>
       </div>

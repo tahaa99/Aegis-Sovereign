@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
+  ChevronRight,
   Clock,
   Eye,
   EyeOff,
@@ -12,6 +13,8 @@ import {
   Play,
   Radio,
   RotateCcw,
+  Video,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -65,6 +68,10 @@ interface OrbitalViewportProps {
   onToggleShells: () => void;
   showDebrisCloud: boolean;
   onResetView: () => void;
+  fppObjectId: string | null;
+  onEnterFpp: () => void;
+  onExitFpp: () => void;
+  onCycleDebrisFpp: () => void;
 }
 
 interface HoverTooltipState {
@@ -120,6 +127,11 @@ const _zoomVec = new THREE.Vector3();
 const _trackPrevPos = new THREE.Vector3();
 const _trackDelta = new THREE.Vector3();
 const _solarFocusPos = new THREE.Vector3();
+const _fppPrevPos = new THREE.Vector3();
+const _fppForward = new THREE.Vector3();
+const _fppUp = new THREE.Vector3();
+const _fppCamPos = new THREE.Vector3();
+const _fppLookAt = new THREE.Vector3();
 
 export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
   objects,
@@ -138,6 +150,10 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
   onToggleShells,
   showDebrisCloud,
   onResetView,
+  fppObjectId,
+  onEnterFpp,
+  onExitFpp,
+  onCycleDebrisFpp,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rigRef = useRef<OrbitalSceneRig | null>(null);
@@ -155,6 +171,14 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
   const [focusedSolarBody, setFocusedSolarBody] = useState<SolarBodyMeta | null>(null);
   const trackedSolarIdRef = useRef<string | null>(null);
   const hasSolarPrevRef = useRef(false);
+
+  const fppObjectIdRef = useRef<string | null>(fppObjectId);
+  fppObjectIdRef.current = fppObjectId;
+  const fppLastIdRef = useRef<string | null>(null);
+  const fppHasPrevRef = useRef(false);
+  const fppLastForwardRef = useRef(new THREE.Vector3(1, 0, 0));
+  const fppPreCamPosRef = useRef(DEFAULT_CAMERA_POS.clone());
+  const fppPreTargetRef = useRef(DEFAULT_TARGET.clone());
 
   const ephemerisRef = useRef(ephemeris);
   ephemerisRef.current = ephemeris;
@@ -559,7 +583,24 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
       }
 
       const isSolar = sceneModeRef.current === 'solar';
-      const trackedId = !isSolar ? trackedObjectIdRef.current : null;
+      const activeFppId = !isSolar ? fppObjectIdRef.current : null;
+      const fppHandle = activeFppId
+        ? rig.objectHandles.get(activeFppId) ?? null
+        : null;
+      if (fppHandle) {
+        if (fppLastIdRef.current !== activeFppId) {
+          fppLastIdRef.current = activeFppId;
+          fppHasPrevRef.current = false;
+        } else {
+          _fppPrevPos.copy(fppHandle.group.position);
+          fppHasPrevRef.current = true;
+        }
+      } else {
+        fppLastIdRef.current = null;
+        fppHasPrevRef.current = false;
+      }
+
+      const trackedId = !isSolar && !activeFppId ? trackedObjectIdRef.current : null;
       const trackedHandle = trackedId ? rig.objectHandles.get(trackedId) : null;
       if (trackedHandle) {
         _trackPrevPos.copy(trackedHandle.group.position);
@@ -711,13 +752,70 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
         }
       }
 
-      controls.update();
+      if (fppHandle) {
+        // First-Person Perspective riding the debris fragment along its orbital velocity tangent
+        controls.enabled = false;
+        flyActiveRef.current = false;
 
-      // Prevent camera from clipping inside Earth's surface while allowing crisp satellite-map zoom
-      if (!isSolar) {
-        const minSurfaceClearance = EARTH_RADIUS + 0.35;
-        if (camera.position.length() < minSurfaceClearance) {
-          camera.position.setLength(minSurfaceClearance);
+        const curPos = fppHandle.group.position;
+        _fppUp.copy(curPos).normalize();
+
+        if (fppHasPrevRef.current) {
+          _fppForward.copy(curPos).sub(_fppPrevPos);
+          if (_fppForward.lengthSq() > 1e-10) {
+            _fppForward.normalize();
+            fppLastForwardRef.current.lerp(_fppForward, 0.25).normalize();
+          } else {
+            _fppForward.copy(fppLastForwardRef.current);
+          }
+        } else {
+          // Initial frame fallback: horizontal orbital tangent perpendicular to radial up
+          _fppForward.crossVectors(_fppUp, _worldUp);
+          if (_fppForward.lengthSq() < 0.01) {
+            _fppForward.set(1, 0, 0);
+          } else {
+            _fppForward.normalize();
+          }
+          fppLastForwardRef.current.copy(_fppForward);
+        }
+
+        // Keep forward tangent orthogonal to local radial up for stable horizon
+        _fppForward
+          .copy(fppLastForwardRef.current)
+          .addScaledVector(_fppUp, -fppLastForwardRef.current.dot(_fppUp));
+        if (_fppForward.lengthSq() > 1e-6) {
+          _fppForward.normalize();
+        } else {
+          _fppForward.copy(fppLastForwardRef.current);
+        }
+
+        // Position camera just ahead & above the debris fragment looking forward along orbit
+        _fppCamPos
+          .copy(curPos)
+          .addScaledVector(_fppUp, 0.045)
+          .addScaledVector(_fppForward, 0.055);
+        _fppLookAt
+          .copy(curPos)
+          .addScaledVector(_fppForward, 4.0)
+          .addScaledVector(_fppUp, 0.02);
+
+        camera.position.copy(_fppCamPos);
+        camera.up.copy(_fppUp);
+        camera.lookAt(_fppLookAt);
+        controls.target.copy(_fppLookAt);
+      } else {
+        if (!controls.enabled) {
+          controls.enabled = true;
+          camera.up.set(0, 1, 0);
+        }
+        controls.update();
+
+        // Prevent camera from clipping inside Earth's surface while allowing crisp satellite-map zoom
+        if (!isSolar) {
+          const minSurfaceClearance = EARTH_RADIUS + 0.35;
+          if (camera.position.length() < minSurfaceClearance) {
+            camera.position.setLength(minSurfaceClearance);
+          }
         }
       }
 
@@ -780,6 +878,7 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
     hasSolarPrevRef.current = false;
 
     if (isSolar) {
+      if (fppObjectIdRef.current) onExitFpp();
       setFocusedSolarBody(null);
       solarRig.setFocusedBody(null);
       flyLookTargetRef.current.set(0, 0, 0);
@@ -791,7 +890,35 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
       flyPosTargetRef.current.copy(DEFAULT_CAMERA_POS);
       flyActiveRef.current = true;
     }
-  }, [sceneMode]);
+  }, [sceneMode, onExitFpp]);
+
+  // Save/restore camera pose cleanly when entering or exiting Debris FPP
+  useEffect(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+
+    if (fppObjectId) {
+      fppPreCamPosRef.current.copy(camera.position);
+      fppPreTargetRef.current.copy(controls.target);
+      trackedObjectIdRef.current = null;
+      hasTrackedPrevRef.current = false;
+      flyActiveRef.current = false;
+      if (sceneModeRef.current === 'solar') {
+        setSceneMode('earth');
+      }
+      camera.near = 0.01;
+      camera.updateProjectionMatrix();
+    } else {
+      camera.up.set(0, 1, 0);
+      camera.near = 0.1;
+      camera.updateProjectionMatrix();
+      controls.enabled = true;
+      flyPosTargetRef.current.copy(fppPreCamPosRef.current);
+      flyLookTargetRef.current.copy(fppPreTargetRef.current);
+      flyActiveRef.current = true;
+    }
+  }, [fppObjectId]);
 
   // Smoothly reveal each planet's local debris, ring boulders, and dust halos when focused
   useEffect(() => {
@@ -991,119 +1118,193 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
         </div>
       )}
 
-      {/* Top-Left Active Focus Telemetry Card */}
-      {sceneMode === 'solar' ? (
-        <div className="absolute top-4 left-4 z-10 flex items-center gap-3 bg-[#18202B]/92 border border-[#66E2FF] rounded-[8px] px-3.5 py-2 shadow-xl max-w-[calc(100%-32px)] sm:max-w-[52%]">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-mono text-[#FFB95F] tracking-wide">
-              <span>{focusedSolarBody ? focusedSolarBody.distanceAu : 'HELIOCENTRIC VIEW'}</span>
-              <span className="text-slate-600" aria-hidden="true">·</span>
-              <span className="text-slate-300 truncate">
-                {focusedSolarBody
-                  ? `${focusedSolarBody.category} · ${focusedSolarBody.periodLabel}`
-                  : '8 Planets · Asteroid Belt · Trojans · Kuiper Belt · Comets'}
-              </span>
-            </div>
-            <div className="text-xs font-semibold text-slate-100 truncate">
-              {focusedSolarBody ? focusedSolarBody.name : 'Full Solar System & Debris'}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              trackedSolarIdRef.current = null;
-              hasSolarPrevRef.current = false;
-              setFocusedSolarBody(null);
-              flyLookTargetRef.current.set(0, 0, 0);
-              flyPosTargetRef.current.copy(SOLAR_DEFAULT_CAMERA_POS);
-              flyActiveRef.current = true;
-            }}
-            className="px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Overview
-          </button>
-        </div>
-      ) : (
-        (activeConjunction || activeObject) && (
-          <div className="absolute top-4 left-4 z-10 flex items-center gap-3 bg-[#18202B]/92 border border-[#66E2FF] rounded-[8px] px-3.5 py-2 shadow-xl max-w-[calc(100%-32px)] sm:max-w-[52%]">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-mono text-[#66E2FF] tracking-wide">
-                <span>
-                  {activeConjunction
-                    ? activeConjunction.code
-                    : `NORAD ${activeObject?.noradId}`}
-                </span>
-                <span className="text-slate-600" aria-hidden="true">
-                  ·
-                </span>
-                <span className="text-slate-300 font-mono tabular-nums truncate">
-                  {activeConjunction
-                    ? activeSimulation &&
-                      activeSimulation.input.eventId === activeConjunction.id
-                      ? `Miss ${activeConjunction.missDistanceKm.toFixed(2)} → ${activeSimulation.result.predictedMissDistanceKm.toFixed(2)} km`
-                      : `Miss ${activeConjunction.missDistanceKm.toFixed(2)} km · Non-Impact`
-                    : hudTelemetry.objectLatDeg !== null &&
-                        hudTelemetry.objectLonDeg !== null &&
-                        hudTelemetry.objectAltKm !== null
-                      ? `${formatDeg(hudTelemetry.objectLatDeg, 'N', 'S')} ${formatDeg(hudTelemetry.objectLonDeg, 'E', 'W')} · ${Math.round(hudTelemetry.objectAltKm).toLocaleString()} km`
-                      : `${activeObject?.altitudeKm.toLocaleString()} km`}
-                </span>
-              </div>
-              <div className="text-xs font-semibold text-slate-100 truncate">
-                {activeConjunction ? activeConjunction.title : activeObject?.name}
+      {/* Tactical Debris FPP Reticle & Cockpit HUD */}
+      {fppObjectId && sceneMode === 'earth' && (() => {
+        const fppObj = objects.find((o) => o.id === fppObjectId) ?? null;
+        return (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between">
+            {/* Subtle Center Reticle */}
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="relative w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center">
+                <div className="w-2 h-2 rounded-full border border-[#66E2FF]/80" />
+                <div className="absolute left-0 top-1/2 -translate-y-1/2 w-6 h-px bg-[#66E2FF]/55" />
+                <div className="absolute right-0 top-1/2 -translate-y-1/2 w-6 h-px bg-[#66E2FF]/55" />
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 h-5 w-px bg-[#66E2FF]/45" />
+                <div className="absolute bottom-0 left-1/2 -translate-x-1/2 h-5 w-px bg-[#66E2FF]/45" />
+                <div className="absolute inset-3 border border-[#66E2FF]/20 rounded-full" />
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onResetView}
-              className="px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Reset View
-            </button>
-          </div>
-        )
-      )}
 
-      {/* Top-Right Real-Time Earth & Solar Telemetry Card */}
-      <div className="hidden sm:flex absolute top-4 right-4 z-10 flex-col items-end gap-0.5 bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] px-4 py-2.5 shadow-xl text-right">
-        <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
-          <span
-            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wider border ${
-              sceneMode === 'solar'
-                ? 'text-amber-300 bg-amber-500/12 border-amber-400/30'
-                : hudTelemetry.isLiveSynced
-                  ? 'text-emerald-300 bg-emerald-500/12 border-emerald-400/30'
-                  : !isPlaying
-                    ? 'text-amber-300 bg-amber-500/12 border-amber-400/30'
-                    : 'text-sky-300 bg-sky-500/12 border-sky-400/30'
-            }`}
-          >
-            {sceneMode === 'solar'
-              ? 'SOLAR SYSTEM'
-              : hudTelemetry.isLiveSynced
-                ? 'LIVE PKT · UTC+5'
-                : !isPlaying
-                  ? 'PAUSED'
-                  : `WARP ${speedMultiplier}×`}
-          </span>
-          <span className="text-slate-100 font-medium">
-            {hudTelemetry.pktDate} {hudTelemetry.pktClock} PKT
-          </span>
-        </div>
-        <div className="text-[11px] font-mono tabular-nums text-slate-400">
-          {hudTelemetry.utcClock} UTC · Subsolar{' '}
-          {formatDeg(hudTelemetry.subsolarLatDeg, 'N', 'S')}{' '}
-          {formatDeg(hudTelemetry.subsolarLonDeg, 'E', 'W')} · GMST{' '}
-          {hudTelemetry.gmstDeg.toFixed(1)}°
-        </div>
-        {sceneMode === 'earth' && hudTelemetry.satTileActive && (
-          <div className="text-[10px] font-mono tabular-nums text-[#66E2FF] mt-0.5">
-            SAT MAP Z{hudTelemetry.satTileZoom} ·{' '}
-            {formatDeg(hudTelemetry.satTileLatDeg, 'N', 'S')}{' '}
-            {formatDeg(hudTelemetry.satTileLonDeg, 'E', 'W')}
-            {hudTelemetry.satTilePending > 0 ? ' · Loading imagery...' : ''}
+            {/* Corner Framing Brackets */}
+            <div className="absolute top-16 left-4 w-5 h-5 border-t border-l border-[#66E2FF]/45" />
+            <div className="absolute top-16 right-4 w-5 h-5 border-t border-r border-[#66E2FF]/45" />
+            <div className="absolute bottom-20 left-4 w-5 h-5 border-b border-l border-[#66E2FF]/45" />
+            <div className="absolute bottom-20 right-4 w-5 h-5 border-b border-r border-[#66E2FF]/45" />
+
+            {/* Floating FPP Control Bar */}
+            <div className="pointer-events-auto mx-auto mt-16 sm:mt-4 inline-flex items-center gap-2 sm:gap-3 px-3 py-1.5 rounded-[8px] bg-[#070F19]/92 border border-[#FFB95F]/65 shadow-xl max-w-[92%]">
+              <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-[4px] bg-[#653E00] text-[#FFDDB8] font-mono text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <Video className="w-3 h-3" aria-hidden="true" />
+                <span>FPP</span>
+              </span>
+              <div className="min-w-0">
+                <div className="font-mono text-[11px] text-[#DBE3F3] font-semibold truncate">
+                  {fppObj ? fppObj.name : 'Debris Camera'}
+                </div>
+                {fppObj && (
+                  <div className="font-mono text-[10px] text-[#BBC9CD] tabular-nums truncate">
+                    NORAD {fppObj.noradId} ·{' '}
+                    {hudTelemetry.objectAltKm !== null
+                      ? `${Math.round(hudTelemetry.objectAltKm).toLocaleString()} km`
+                      : `${fppObj.altitudeKm.toLocaleString()} km`}{' '}
+                    ·{' '}
+                    {hudTelemetry.objectSpeedKmS !== null
+                      ? `${hudTelemetry.objectSpeedKmS.toFixed(2)} km/s`
+                      : `${fppObj.velocityKmS.toFixed(2)} km/s`}
+                    {hudTelemetry.objectLatDeg !== null &&
+                      hudTelemetry.objectLonDeg !== null &&
+                      ` · ${formatDeg(hudTelemetry.objectLatDeg, 'N', 'S')} ${formatDeg(hudTelemetry.objectLonDeg, 'E', 'W')}`}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onCycleDebrisFpp}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] bg-[#232A36] text-[#66E2FF] border border-[#3C494D] hover:border-[#66E2FF] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Switch camera to next debris object"
+              >
+                <span>Next Debris</span>
+                <ChevronRight className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onExitFpp}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] bg-[#92002A] text-[#FFDADB] hover:bg-[#B00033] text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Exit First-Person Perspective (Esc)"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+                <span>Exit FPP</span>
+              </button>
+            </div>
           </div>
-        )}
+        );
+      })()}
+
+      {/* Top Viewport HUD Row (single flex row guarantees zero overlap when shrinking) */}
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-10 flex items-start justify-between gap-2 sm:gap-3">
+        {/* Top-Left Active Focus Telemetry Card */}
+        <div className="min-w-0 flex-1 max-w-md">
+          {sceneMode === 'solar' ? (
+            <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 sm:gap-3 bg-[#18202B]/92 border border-[#66E2FF] rounded-[8px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 shadow-xl">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono text-[#FFB95F] tracking-wide truncate">
+                  <span className="shrink-0">{focusedSolarBody ? focusedSolarBody.distanceAu : 'HELIOCENTRIC'}</span>
+                  <span className="hidden sm:inline text-slate-600" aria-hidden="true">·</span>
+                  <span className="hidden sm:inline text-slate-300 truncate">
+                    {focusedSolarBody
+                      ? `${focusedSolarBody.category} · ${focusedSolarBody.periodLabel}`
+                      : '8 Planets · Belts · Comets'}
+                  </span>
+                </div>
+                <div className="text-[11px] sm:text-xs font-semibold text-slate-100 truncate">
+                  {focusedSolarBody ? focusedSolarBody.name : 'Full Solar System & Debris'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  trackedSolarIdRef.current = null;
+                  hasSolarPrevRef.current = false;
+                  setFocusedSolarBody(null);
+                  flyLookTargetRef.current.set(0, 0, 0);
+                  flyPosTargetRef.current.copy(SOLAR_DEFAULT_CAMERA_POS);
+                  flyActiveRef.current = true;
+                }}
+                className="px-2 py-1 text-[11px] font-medium text-slate-200 bg-[#232A36] hover:bg-[#2D3541] border border-[#3C494D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Overview
+              </button>
+            </div>
+          ) : (
+            (activeConjunction || activeObject) && (
+              <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 sm:gap-3 bg-[#18202B]/92 border border-[#66E2FF] rounded-[8px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 shadow-xl">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono text-[#66E2FF] tracking-wide truncate">
+                    <span className="shrink-0">
+                      {activeConjunction
+                        ? activeConjunction.code
+                        : `NORAD ${activeObject?.noradId}`}
+                    </span>
+                    <span className="hidden sm:inline text-slate-600" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="hidden sm:inline text-slate-300 font-mono tabular-nums truncate">
+                      {activeConjunction
+                        ? activeSimulation &&
+                          activeSimulation.input.eventId === activeConjunction.id
+                          ? `Miss ${activeConjunction.missDistanceKm.toFixed(2)} → ${activeSimulation.result.predictedMissDistanceKm.toFixed(2)} km`
+                          : `Miss ${activeConjunction.missDistanceKm.toFixed(2)} km`
+                        : hudTelemetry.objectLatDeg !== null &&
+                            hudTelemetry.objectLonDeg !== null &&
+                            hudTelemetry.objectAltKm !== null
+                          ? `${formatDeg(hudTelemetry.objectLatDeg, 'N', 'S')} ${formatDeg(hudTelemetry.objectLonDeg, 'E', 'W')} · ${Math.round(hudTelemetry.objectAltKm).toLocaleString()} km`
+                          : `${activeObject?.altitudeKm.toLocaleString()} km`}
+                    </span>
+                  </div>
+                  <div className="text-[11px] sm:text-xs font-semibold text-slate-100 truncate">
+                    {activeConjunction ? activeConjunction.title : activeObject?.name}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onResetView}
+                  className="px-2 py-1 text-[11px] font-medium text-slate-200 bg-[#232A36] hover:bg-[#2D3541] border border-[#3C494D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+            )
+          )}
+        </div>
+
+        {/* Top-Right Real-Time Earth & Solar Telemetry Card */}
+        <div className="pointer-events-auto hidden md:flex shrink-0 flex-col items-end gap-0.5 bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] px-3 py-2 shadow-xl text-right">
+          <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wider border whitespace-nowrap ${
+                sceneMode === 'solar'
+                  ? 'text-amber-300 bg-amber-500/12 border-amber-400/30'
+                  : hudTelemetry.isLiveSynced
+                    ? 'text-emerald-300 bg-emerald-500/12 border-emerald-400/30'
+                    : !isPlaying
+                      ? 'text-amber-300 bg-amber-500/12 border-amber-400/30'
+                      : 'text-sky-300 bg-sky-500/12 border-sky-400/30'
+              }`}
+            >
+              {sceneMode === 'solar'
+                ? 'SOLAR'
+                : hudTelemetry.isLiveSynced
+                  ? 'LIVE PKT'
+                  : !isPlaying
+                    ? 'PAUSED'
+                    : `WARP ${speedMultiplier}×`}
+            </span>
+            <span className="text-slate-100 font-medium whitespace-nowrap">
+              {hudTelemetry.pktClock} PKT
+            </span>
+          </div>
+          <div className="hidden xl:block text-[10px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
+            {hudTelemetry.pktDate} · {hudTelemetry.utcClock} UTC · GMST {hudTelemetry.gmstDeg.toFixed(1)}°
+          </div>
+          {sceneMode === 'earth' && hudTelemetry.satTileActive && (
+            <div className="text-[10px] font-mono tabular-nums text-[#66E2FF] whitespace-nowrap">
+              SAT Z{hudTelemetry.satTileZoom} ·{' '}
+              {formatDeg(hudTelemetry.satTileLatDeg, 'N', 'S')}{' '}
+              {formatDeg(hudTelemetry.satTileLonDeg, 'E', 'W')}
+              {hudTelemetry.satTilePending > 0 ? ' · Loading...' : ''}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Hover Tooltip */}
@@ -1128,9 +1329,9 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
       )}
 
       {/* Bottom Viewport HUD: Solar Jump Strip / Visual Key & Precision Camera / Mode Controls */}
-      <div className="absolute bottom-3.5 left-3.5 right-3.5 z-10 flex flex-col gap-2 pointer-events-none">
+      <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-col gap-2 pointer-events-none">
         {sceneMode === 'solar' && (
-          <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] p-1 shadow-lg max-w-full self-start">
+          <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto no-scrollbar bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] p-1 shadow-lg max-w-full self-start">
             {SOLAR_BODIES.map((body) => {
               const isSelected = focusedSolarBody?.id === body.id;
               return (
@@ -1174,8 +1375,8 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
           </div>
         )}
 
-        <div className="flex flex-wrap items-end justify-between gap-2.5">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-x-3.5 gap-y-1.5 bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] px-3 py-2 text-[11px] text-[#DBE3F3] shadow-lg">
+        <div className="flex flex-wrap items-end justify-between gap-2 min-w-0">
+          <div className="pointer-events-auto hidden sm:flex flex-wrap items-center gap-x-3 gap-y-1 bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] px-2.5 py-1.5 text-[11px] text-[#DBE3F3] shadow-lg">
             {sceneMode === 'solar' ? (
               <>
                 <span className="flex items-center gap-1.5 whitespace-nowrap">
@@ -1227,7 +1428,7 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
             )}
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1 bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] p-1.5 shadow-lg">
+          <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full bg-[#18202B]/92 border border-[#3C494D] rounded-[8px] p-1 sm:p-1.5 shadow-lg ml-auto">
             <button
               type="button"
               onClick={() => handleZoomStep(0.68)}
@@ -1325,6 +1526,23 @@ export const OrbitalViewport: React.FC<OrbitalViewportProps> = ({
                 >
                   <Globe className="w-3.5 h-3.5" />
                   <span>Sat Map</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (fppObjectId ? onExitFpp() : onEnterFpp())}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    fppObjectId
+                      ? 'bg-[#653E00] text-[#FFDDB8] border-[#FFB95F]/60'
+                      : 'text-[#DBE3F3] hover:bg-[#232A36] border-transparent'
+                  }`}
+                  title={
+                    fppObjectId
+                      ? 'Exit Debris First-Person Perspective (Esc)'
+                      : 'Enter First-Person Perspective riding a debris object'
+                  }
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>{fppObjectId ? 'Exit FPP' : 'Debris FPP'}</span>
                 </button>
               </>
             )}
