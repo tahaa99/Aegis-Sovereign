@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", sans-serif;
+  --font-headline: "Space Grotesk", sans-serif;
+  --font-sans: "Ubuntu", sans-serif;
+  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-orbital-cyan: #00c8e8;
+  --color-telemetry-steel: #5b8fb9;
+  --color-uncertain-violet: #a855f7;
+  --color-high-risk-crimson: #f43f5e;
+  --color-watch-amber: #f59e0b;
+  --color-nominal-emerald: #10b981;
+
+  --color-primary: #66e2ff;
+  --color-primary-hover: #33d8f9;
+  --color-primary-active: #00bbda;
+  --color-on-primary: #003640;
+
+  --color-surface: #0c141f;
+  --color-surface-lowest: #070f19;
+  --color-surface-low: #141c27;
+  --color-surface-container: #18202b;
+  --color-surface-high: #232a36;
+  --color-surface-highest: #2d3541;
+
+  --color-on-surface: #dbe3f3;
+  --color-on-surface-variant: #bbc9cd;
+  --color-outline: #859397;
+  --color-outline-variant: #3c494d;
+
+  --color-error-text: #ffb2b7;
+  --color-error-container: #92002a;
+  --color-on-error-container: #ffdadb;
+
+  --color-warning-text: #ffb95f;
+  --color-warning-container: #653e00;
+  --color-on-warning-container: #ffddb8;
+
+  --color-success-text: #4edea3;
+  --color-success-container: #005236;
+  --color-on-success-container: #6ffbbe;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0c141f;
+    color: #dbe3f3;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Custom sleek dark scrollbar matching command sidebar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #070f19;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2d3541;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3c494d;
+}
