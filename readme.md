@@ -104,7 +104,7 @@ gcloud run deploy orbital-sentinel-3d --source . --allow-unauthenticated
 ## Team & Contributions
 
 * **`Muhammad Saim Faisal`** — `Team Lead / Developer`
-* **`[Member 2 Name]`** — `Co-Lead / Developer`
+* **`Muhammad Taha`** — `Co-Lead / Developer`
 
 ---
 
