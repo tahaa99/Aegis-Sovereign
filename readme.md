@@ -4,11 +4,11 @@
 
 Built for **BuilderSpace Challenge 2026** (*GDGoC IST × GDG Islamabad — Road to DevFest Islamabad*).
 
-* **Live App:** `https://aegis-sovereign.ai.studio/`
-* **Demo Video:** `[INSERT DEMO VIDEO URL]`
-* **Google Stitch Design:** `https://stitch.google.com/projects/10696908543954412020]`
-* **LinkedIn Post:** `https://lnkd.in/p/g4_yfrMs`
-
+- **Live App:** [Orbital Sentinel 3D](https://aegis-sovereign.ai.studio/)
+- **Google Stitch:** [Source Code](https://stitch.google.com/projects/10696908543954412020])
+- **Google AI Studio** [App Link](https://ai.studio/apps/c9a42e27-1068-457a-87b9-1971bd8f20e1)
+- **Demo Video:** [Watch on YouTube](https://youtu.be/your-video-id)
+- **LinkedIn Post:** [Announcement Post](https://lnkd.in/p/g4_yfrMs)
 ---
 
 ## Overview
