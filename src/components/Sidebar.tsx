@@ -1,8 +1,9 @@
 import React from 'react';
-import { Crosshair, MapPin, Search, X } from 'lucide-react';
+import { Crosshair, History, MapPin, Search, Trash2, X } from 'lucide-react';
 import {
   ActiveManeuverSimulation,
   ActiveSelection,
+  CollisionHistoryEntry,
   ConjunctionEvent,
   ObjectKindFilter,
   OrbitalObject,
@@ -28,14 +29,17 @@ interface SidebarProps {
   objectKindFilter: ObjectKindFilter;
   onObjectKindChange: (value: ObjectKindFilter) => void;
   objectKindCounts: Record<ObjectKindFilter, number>;
-  feedTab: 'collisions' | 'catalog';
-  onFeedTabChange: (tab: 'collisions' | 'catalog') => void;
+  feedTab: 'collisions' | 'catalog' | 'history';
+  onFeedTabChange: (tab: 'collisions' | 'catalog' | 'history') => void;
   inspectorMode: 'telemetry' | 'simulator';
   onInspectorModeChange: (mode: 'telemetry' | 'simulator') => void;
   filteredConjunctions: ConjunctionEvent[];
   filteredObjects: OrbitalObject[];
   allConjunctions: ConjunctionEvent[];
   allObjects: OrbitalObject[];
+  collisionHistory: CollisionHistoryEntry[];
+  onClearHistory: () => void;
+  onEnterFpp?: (objectId: string) => void;
   activeSelection: ActiveSelection;
   activeSimulation: ActiveManeuverSimulation | null;
   onSimulationChange: (sim: ActiveManeuverSimulation | null) => void;
@@ -91,6 +95,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   filteredObjects,
   allConjunctions,
   allObjects,
+  collisionHistory,
+  onClearHistory,
+  onEnterFpp,
   activeSelection,
   activeSimulation,
   onSimulationChange,
@@ -121,10 +128,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       aria-label="Orbital Screening"
-      className="w-full lg:w-[360px] shrink-0 h-[46vh] lg:h-full bg-[#141C27] border-t lg:border-t-0 lg:border-r border-[#3C494D] flex flex-col min-h-0 z-10 order-2 lg:order-none"
+      className="w-full flex-1 lg:flex-none lg:w-[340px] xl:w-[380px] min-h-0 lg:h-full bg-[#141C27] border-t lg:border-t-0 lg:border-r border-[#3C494D] flex flex-col z-10 order-2 lg:order-none"
     >
       {/* Top Screening Controls */}
-      <div className="p-4 flex flex-col gap-3 shrink-0 border-b border-[#3C494D]">
+      <div className="p-3 sm:p-4 flex flex-col gap-2.5 sm:gap-3 shrink-0 border-b border-[#3C494D]">
         {/* Section Header */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-col gap-1 min-w-0">
@@ -277,14 +284,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div
           role="tablist"
           aria-label="Orbital screening lists"
-          className="flex items-center gap-5 border-b border-[#3C494D] -mb-4 pb-0"
+          className="flex items-center gap-4 sm:gap-5 border-b border-[#3C494D] -mb-3 sm:-mb-4 pb-0 overflow-x-auto no-scrollbar"
         >
           <button
             role="tab"
             type="button"
             aria-selected={feedTab === 'collisions'}
             onClick={() => onFeedTabChange('collisions')}
-            className={`pb-2.5 border-b-2 text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-2.5 border-b-2 text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               feedTab === 'collisions'
                 ? 'border-[#66E2FF] text-[#DBE3F3]'
                 : 'border-transparent text-[#BBC9CD] hover:text-[#DBE3F3]'
@@ -305,7 +312,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             aria-selected={feedTab === 'catalog'}
             onClick={() => onFeedTabChange('catalog')}
-            className={`pb-2.5 border-b-2 text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-2.5 border-b-2 text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               feedTab === 'catalog'
                 ? 'border-[#66E2FF] text-[#DBE3F3]'
                 : 'border-transparent text-[#BBC9CD] hover:text-[#DBE3F3]'
@@ -320,11 +327,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {filteredObjects.length}
             </span>
           </button>
+
+          <button
+            role="tab"
+            type="button"
+            aria-selected={feedTab === 'history'}
+            onClick={() => onFeedTabChange('history')}
+            className={`pb-2.5 border-b-2 text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              feedTab === 'history'
+                ? 'border-[#66E2FF] text-[#DBE3F3]'
+                : 'border-transparent text-[#BBC9CD] hover:text-[#DBE3F3]'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>History</span>
+            <span
+              className={`font-mono text-[11px] tabular-nums ${
+                feedTab === 'history' ? 'text-[#66E2FF]' : 'text-[#BBC9CD]'
+              }`}
+            >
+              {collisionHistory.length}
+            </span>
+          </button>
         </div>
       </div>
 
       {/* Scrollable Feed */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3">
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth-panel p-3 sm:p-4 flex flex-col gap-3">
         {feedTab === 'collisions' ? (
           filteredConjunctions.length === 0 ? (
             <div className="p-5 text-center space-y-2 bg-[#18202B] border border-[#3C494D] rounded-[10px]">
@@ -409,6 +438,132 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })
           )
+        ) : feedTab === 'history' ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-[var(--font-display)] text-[13px] font-semibold text-[#DBE3F3]">
+                  Last 2 Collisions
+                </h3>
+                <p className="text-[11px] text-[#BBC9CD]">
+                  Saved locally across refreshes
+                </p>
+              </div>
+              {collisionHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearHistory}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] bg-[#18202B] text-[#FFB2B7] border border-[#3C494D] hover:border-[#FFB2B7]/60 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Clear History</span>
+                </button>
+              )}
+            </div>
+
+            {collisionHistory.length === 0 ? (
+              <div className="p-5 text-center space-y-2 bg-[#18202B] border border-[#3C494D] rounded-[10px]">
+                <History className="w-5 h-5 text-[#859397] mx-auto" aria-hidden="true" />
+                <p className="text-[12px] text-[#BBC9CD]">
+                  No collision history yet. Focus any conjunction event to record its telemetry snapshot here.
+                </p>
+              </div>
+            ) : (
+              collisionHistory.map((entry, idx) => {
+                const isSelected =
+                  activeSelection?.type === 'conjunction' &&
+                  activeSelection.eventId === entry.eventId;
+                const savedTime = new Date(entry.viewedAtUtc);
+                const savedLabel = Number.isNaN(savedTime.getTime())
+                  ? entry.viewedAtUtc
+                  : savedTime.toISOString().slice(11, 19) + ' UTC';
+                const eventExists = allConjunctions.some(
+                  (c) => c.id === entry.eventId
+                );
+
+                return (
+                  <article
+                    key={`${entry.eventId}-${entry.viewedAtUtc}`}
+                    className={`p-3 rounded-[10px] border flex flex-col gap-2.5 transition-colors ${
+                      isSelected
+                        ? 'bg-[#232A36] border-[#66E2FF]'
+                        : 'bg-[#18202B] border-[#3C494D] hover:border-[#66E2FF]/70'
+                    }`}
+                  >
+                    <header className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#66E2FF]">
+                          <span>#{idx + 1} · {entry.code}</span>
+                          <span className="text-[#3C494D]" aria-hidden="true">·</span>
+                          <span className="text-[#BBC9CD] tabular-nums">{savedLabel}</span>
+                        </div>
+                        <h4 className="font-[var(--font-display)] text-[14px] font-semibold text-[#DBE3F3] leading-snug mt-0.5">
+                          {entry.title}
+                        </h4>
+                      </div>
+                      <RiskBadge risk={entry.riskLevel} />
+                    </header>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
+                      <div className="p-2 rounded-[4px] bg-[#070F19] border border-[#3C494D]">
+                        <span className="block text-[10px] text-[#BBC9CD] font-sans">Miss Dist.</span>
+                        <span className="text-[#DBE3F3] font-bold tabular-nums">
+                          {entry.missDistanceKm.toFixed(2)} km
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-[4px] bg-[#070F19] border border-[#3C494D]">
+                        <span className="block text-[10px] text-[#BBC9CD] font-sans">Rel. Vel.</span>
+                        <span className="text-[#DBE3F3] font-bold tabular-nums">
+                          {entry.relativeVelocityKmS.toFixed(2)} km/s
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-[4px] bg-[#070F19] border border-[#3C494D]">
+                        <span className="block text-[10px] text-[#BBC9CD] font-sans">Prob.</span>
+                        <span className="text-[#66E2FF] font-bold tabular-nums">
+                          {(entry.collisionProbability * 100).toFixed(3)}%
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-[4px] bg-[#070F19] border border-[#3C494D]">
+                        <span className="block text-[10px] text-[#BBC9CD] font-sans">TCA</span>
+                        <span className="text-[#DBE3F3] font-bold tabular-nums">
+                          {formatTcaCountdown(entry.tcaMinutes)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {entry.simulatedMissKm !== undefined && (
+                      <div className="px-2.5 py-1.5 rounded-[4px] bg-[#005236]/40 border border-[#4EDEA3]/35 text-[11px] font-mono text-[#6FFBBE] flex items-center justify-between gap-2">
+                        <span className="font-sans">Burn Sim Miss</span>
+                        <span className="font-bold tabular-nums">
+                          {entry.missDistanceKm.toFixed(2)} → {entry.simulatedMissKm.toFixed(2)} km
+                          {entry.simulatedRiskLevel ? ` · ${entry.simulatedRiskLevel}` : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    <footer className="flex items-center justify-between gap-2 pt-2 border-t border-[#3C494D]">
+                      <span className="font-mono text-[11px] text-[#BBC9CD] truncate">
+                        {entry.sector}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!eventExists}
+                        onClick={() => onFocusConjunction(entry.eventId)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          eventExists
+                            ? 'bg-[#232A36] text-[#66E2FF] border-[#66E2FF]/60 hover:border-[#66E2FF] cursor-pointer'
+                            : 'bg-[#18202B] text-[#859397] border-[#3C494D] cursor-not-allowed'
+                        }`}
+                      >
+                        <Crosshair className="w-3 h-3" aria-hidden="true" />
+                        <span>{eventExists ? 'Restore / Focus' : 'Archived'}</span>
+                      </button>
+                    </footer>
+                  </article>
+                );
+              })
+            )}
+          </div>
         ) : (
           <>
             {/* Object Type Filter */}
@@ -498,6 +653,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onFocusConjunction={onFocusConjunction}
         onFocusObject={onFocusObject}
         onClearSelection={onClearSelection}
+        onEnterFpp={onEnterFpp}
       />
     </aside>
   );

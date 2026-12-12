@@ -34,11 +34,11 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   return (
     <>
-      <header className="h-14 shrink-0 bg-[#070F19] border-b border-[#3C494D] px-4 flex items-center justify-between gap-4 z-20">
+      <header className="h-14 shrink-0 bg-[#070F19] border-b border-[#3C494D] px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4 z-20 min-w-0">
         {/* Left Brand Block */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-[6px] bg-[#232A36] border border-[#66E2FF] flex items-center justify-center text-[#66E2FF] shrink-0">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[6px] bg-[#232A36] border border-[#66E2FF] flex items-center justify-center text-[#66E2FF] shrink-0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <circle cx="12" cy="12" r="7" stroke="currentColor" strokeWidth="1.5" />
               <ellipse
                 cx="12"
@@ -53,18 +53,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             </svg>
           </div>
           <div className="flex flex-col min-w-0 leading-none">
-            <h1 className="font-[var(--font-display)] text-[16px] font-semibold text-[#DBE3F3] tracking-[0.06em] uppercase whitespace-nowrap">
+            <h1 className="font-[var(--font-display)] text-[14px] sm:text-[16px] font-semibold text-[#DBE3F3] tracking-[0.06em] uppercase whitespace-nowrap truncate">
               AEGIS SOVEREIGN
             </h1>
-            <span className="font-mono text-[10px] text-[#66E2FF] tracking-[0.14em] uppercase mt-1 whitespace-nowrap truncate">
+            <span className="hidden sm:block font-mono text-[10px] text-[#66E2FF] tracking-[0.14em] uppercase mt-1 whitespace-nowrap truncate">
               Orbital Command &amp; Planetary Telemetry
             </span>
           </div>
         </div>
 
         {/* Right Telemetry Counters + Actions */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="hidden lg:flex items-center gap-3 px-3 py-1 rounded-[6px] bg-[#18202B] border border-[#3C494D] text-[11px]">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="hidden xl:flex items-center gap-3 px-3 py-1 rounded-[6px] bg-[#18202B] border border-[#3C494D] text-[11px] shrink-0">
             <div className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="font-mono text-[#DBE3F3] font-bold tabular-nums">
                 {totalObjects}
@@ -87,29 +87,38 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onSourcesOpenChange(true)}
-              className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[6px] bg-[#232A36] text-[#DBE3F3] border border-[#3C494D] text-[12px] font-medium transition-colors duration-100 hover:border-[#66E2FF] hover:text-[#66E2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#66E2FF] whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-[6px] bg-[#232A36] text-[#DBE3F3] border border-[#3C494D] text-[12px] font-medium transition-colors duration-150 hover:border-[#66E2FF] hover:text-[#66E2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#66E2FF] whitespace-nowrap cursor-pointer"
               title="View NASA & NORAD live data sources and ephemeris telemetry"
+              aria-label="NASA Sources"
             >
-              <Database className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">NASA Sources</span>
+              <Database className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden md:inline">NASA Sources</span>
             </button>
 
             <button
               type="button"
               onClick={onSyncLiveFeed}
               disabled={feedStatus.isSyncing}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-[6px] bg-[#66E2FF] text-[#003640] text-[12px] font-semibold transition-colors duration-100 hover:bg-[#33D8F9] active:bg-[#00BBDA] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#66E2FF] whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-[6px] bg-[#66E2FF] text-[#003640] text-[12px] font-semibold transition-colors duration-150 hover:bg-[#33D8F9] active:bg-[#00BBDA] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#66E2FF] whitespace-nowrap cursor-pointer"
               title="Refresh live NASA/JPL Horizons & NORAD CelesTrak orbital catalog"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${feedStatus.isSyncing ? 'animate-spin' : ''}`}
+                className={`w-3.5 h-3.5 shrink-0 ${feedStatus.isSyncing ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span>{feedStatus.isSyncing ? 'Syncing' : 'Sync Live Feed'}</span>
+              <span>
+                {feedStatus.isSyncing ? (
+                  'Syncing'
+                ) : (
+                  <>
+                    Sync<span className="hidden sm:inline"> Live Feed</span>
+                  </>
+                )}
+              </span>
             </button>
           </div>
         </div>
