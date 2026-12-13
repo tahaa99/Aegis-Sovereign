@@ -16,6 +16,7 @@ import { TopBar } from './components/TopBar';
 import { FlyToRequest, OrbitalViewport } from './components/OrbitalViewport';
 import { Sidebar } from './components/Sidebar';
 import { CommandRail, RailSection } from './components/CommandRail';
+import { fetchDirectLiveOrbitalFeed } from './utils/liveTleFallback';
 
 export interface LiveFeedStatus {
   source: string;
@@ -253,68 +254,82 @@ export function App() {
 
   const syncLiveFeed = useCallback(async (forceRefresh = false) => {
     setFeedStatus((prev) => ({ ...prev, isSyncing: true, error: null }));
-    try {
-      const url = forceRefresh ? '/api/orbital-data?refresh=1' : '/api/orbital-data';
-      const res = await fetch(url);
-      const data = (await res.json().catch(() => ({}))) as {
-        source?: string;
-        fetchedAtUtc?: string;
-        objects?: OrbitalObject[];
-        conjunctions?: ConjunctionEvent[];
-        ephemeris?: EarthEphemeris;
-        sources?: DataSourceAttribution[];
-        error?: string;
-      };
 
-      if (res.status === 404) {
-        setFeedStatus({
-          source: 'Baseline SSA Catalog',
-          fetchedAtUtc: new Date().toISOString(),
-          isLive: false,
-          isSyncing: false,
-          error: null,
-        });
-        return;
+    const applyFeed = (payload: {
+      source?: string;
+      fetchedAtUtc?: string;
+      objects: OrbitalObject[];
+      conjunctions: ConjunctionEvent[];
+      ephemeris?: EarthEphemeris;
+      sources?: DataSourceAttribution[];
+    }) => {
+      setObjects(payload.objects);
+      setConjunctions(payload.conjunctions);
+      if (payload.ephemeris) {
+        setEphemeris(payload.ephemeris);
       }
-
-      if (!res.ok || !Array.isArray(data.objects) || !Array.isArray(data.conjunctions)) {
-        throw new Error(data.error || `Feed request failed (${res.status}).`);
-      }
-
-      setObjects(data.objects);
-      setConjunctions(data.conjunctions);
-      if (data.ephemeris) {
-        setEphemeris(data.ephemeris);
-      }
-      if (Array.isArray(data.sources) && data.sources.length > 0) {
-        setDataSources(data.sources);
+      if (Array.isArray(payload.sources) && payload.sources.length > 0) {
+        setDataSources(payload.sources);
       }
       setActiveSimulation(null);
       setActiveSelection((prev) => {
         if (
           prev?.type === 'conjunction' &&
-          data.conjunctions!.some((c) => c.id === prev.eventId)
+          payload.conjunctions.some((c) => c.id === prev.eventId)
         ) {
           return prev;
         }
         if (
           prev?.type === 'object' &&
-          data.objects!.some((o) => o.id === prev.objectId)
+          payload.objects.some((o) => o.id === prev.objectId)
         ) {
           return prev;
         }
-        return data.conjunctions!.length > 0
-          ? { type: 'conjunction', eventId: data.conjunctions![0].id }
+        return payload.conjunctions.length > 0
+          ? { type: 'conjunction', eventId: payload.conjunctions[0].id }
           : null;
       });
 
       setFeedStatus({
-        source: data.source || 'NASA/JPL Horizons + NORAD GP Feed',
-        fetchedAtUtc: data.fetchedAtUtc || new Date().toISOString(),
+        source: payload.source || 'NASA/JPL Horizons + NORAD GP Feed',
+        fetchedAtUtc: payload.fetchedAtUtc || new Date().toISOString(),
         isLive: true,
         isSyncing: false,
         error: null,
       });
+    };
+
+    try {
+      const url = forceRefresh ? '/api/orbital-data?refresh=1' : '/api/orbital-data';
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          source?: string;
+          fetchedAtUtc?: string;
+          objects?: OrbitalObject[];
+          conjunctions?: ConjunctionEvent[];
+          ephemeris?: EarthEphemeris;
+          sources?: DataSourceAttribution[];
+        };
+        if (Array.isArray(data.objects) && Array.isArray(data.conjunctions)) {
+          applyFeed({
+            source: data.source,
+            fetchedAtUtc: data.fetchedAtUtc,
+            objects: data.objects,
+            conjunctions: data.conjunctions,
+            ephemeris: data.ephemeris,
+            sources: data.sources,
+          });
+          return;
+        }
+      }
+    } catch {
+      // Backend proxy unavailable (e.g., static Vercel deployment); fall through to direct browser feed.
+    }
+
+    try {
+      const directFeed = await fetchDirectLiveOrbitalFeed();
+      applyFeed(directFeed);
     } catch (err) {
       setFeedStatus((prev) => ({
         ...prev,
