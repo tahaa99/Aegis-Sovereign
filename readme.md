@@ -13,7 +13,7 @@ Built for **BuilderSpace Challenge 2026** (*GDGoC IST × GDG Islamabad — Road 
 | **Live Deployment** | [Open Aegis Sovereign](https://aegis-sovereign.ai.studio/) |
 | **Google AI Studio App** | [Open in Google AI Studio](https://ai.studio/apps/c9a42e27-1068-457a-87b9-1971bd8f20e1) |
 | **Google Stitch Project** | [View Stitch UI Design](https://stitch.google.com/projects/10696908543954412020) |
-| **Demo Video (YouTube)** | [Watch Product Walkthrough](https://youtu.be/your-video-id) |
+| **Demo Video (YouTube)** | [Watch Product Walkthrough](https://drive.google.com/file/d/1UadrVK2E2Cwu89arFo9InWvteTIWZOET/view?usp=sharing) |
 | **LinkedIn Announcement** | [View LinkedIn Post](https://lnkd.in/p/gSTiqJpM) |
 
 ### Team Members & Roles
