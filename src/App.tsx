@@ -266,6 +266,17 @@ export function App() {
         error?: string;
       };
 
+      if (res.status === 404) {
+        setFeedStatus({
+          source: 'Baseline SSA Catalog',
+          fetchedAtUtc: new Date().toISOString(),
+          isLive: false,
+          isSyncing: false,
+          error: null,
+        });
+        return;
+      }
+
       if (!res.ok || !Array.isArray(data.objects) || !Array.isArray(data.conjunctions)) {
         throw new Error(data.error || `Feed request failed (${res.status}).`);
       }
